@@ -12,6 +12,8 @@
 
 **UDP-RDP** streams your Android phone or tablet screen and audio to Android TV, a TV box or another Android device. Designed for low-latency gaming on a bigger screen. No internet connection is required for streaming.
 
+**Qualcomm Snapdragon is the primary target platform.** UDP-RDP development, optimization and testing prioritize Qualcomm hardware capabilities for smooth, low-latency game streaming. MediaTek, Exynos, Tensor and other platforms remain supported within their hardware codec capabilities; availability of individual optimizations may vary.
+
 ## Features
 
 - One APK for sending and receiving.
