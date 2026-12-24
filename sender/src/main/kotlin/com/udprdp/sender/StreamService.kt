@@ -67,13 +67,13 @@ class StreamService:Service() {
     private val sourceWatch=object:Runnable {
         override fun run() {
             if(!active.get())return
-            if(usbSession && (usbConnectionId==null || UsbSenderBridge.connectionId()!=usbConnectionId)) { fail(IllegalStateException("ADB USB отключён"));return }
+            if(usbSession && (usbConnectionId==null || UsbSenderBridge.connectionId()!=usbConnectionId)) { fail(IllegalStateException("ADB USB 已断开"));return }
             val now=SystemClock.elapsedRealtime()
             if(now-routeCheckedAt>=1000L) {
                 routeCheckedAt=now
                 val route=mediaRoute()
                 if(route!=null && !route.valid(host ?: targetAddress?.let { InetAddress.getByName(it) })) {
-                    fail(IllegalStateException("Сетевой интерфейс потерян или конфликт маршрутов"));return
+                    fail(IllegalStateException("网络接口丢失或路由冲突"));return
                 }
             }
             val call=codecCallStartedMs
@@ -81,7 +81,7 @@ class StreamService:Service() {
             if(call>0 && now-call>=(if(lifecycleCall)5000L else 2500L)) {
                 sourceBlockedSince.compareAndSet(0,call)
                 sessionReport?.noteEncoder("Codec call stuck operation=$codecCallName ms=${now-call}; lastOutputMs=$lastEncoderOutputMs",generation)
-                fail(IllegalStateException("Аппаратный кодер не отвечает"));return
+                fail(IllegalStateException("硬件编码器无响应"));return
             }
             main.postDelayed(this,250)
         }
@@ -108,7 +108,7 @@ class StreamService:Service() {
     private var receiverOptions = ReceiverOptions()
     private var session=""
     @Volatile private var sessionReport:SessionReport?=null
-    @Volatile private var endReason="Остановка на смартфоне / завершение сервиса"
+    @Volatile private var endReason="手机端停止 / 服务结束"
     private var generation=0
     private val frameId=AtomicInteger(0)
     private val audioId=AtomicInteger(0)
@@ -174,7 +174,7 @@ class StreamService:Service() {
     private data class EncoderChoice(val info:MediaCodecInfo,val mode:VideoMode)
     private var selectedEncoder:EncoderChoice?=null
     private data class Negotiated(val choices:List<EncoderChoice>,val detail:String)
-    private class EncoderStartupFailure(cause:Throwable):IllegalStateException("Аппаратный кодер не запустился: ${cause.message}",cause)
+    private class EncoderStartupFailure(cause:Throwable):IllegalStateException("硬件编码器未启动: ${cause.message}",cause)
     private data class LockedStreamProfile(val mode:VideoMode,val bitrate:Int)
     @Volatile private var lockedProfile:LockedStreamProfile?=null
     private var configurationInFlight=false
@@ -229,7 +229,7 @@ class StreamService:Service() {
     private fun connectionKind()=if(usbSession)"usb" else "lan"
     private fun negotiate(w:Int,h:Int):Negotiated {
         val available=offers(w,h)
-        check(available.isNotEmpty()) { "Источник: ни один аппаратный AVC/HEVC кодер не поддерживает ${w}×${h} с выбранными FPS и битрейтом, включая совместимые размеры. Попробуйте меньший FPS." }
+        check(available.isNotEmpty()) { "发送端: 没有任何硬件 AVC/HEVC 编码器支持 ${w}×${h} 及所选的 FPS 和码率（包括兼容尺寸）。请尝试更低的 FPS。" }
         val target=requireNotNull(host)
         val nonce=UUID.randomUUID().toString()
         val modes=org.json.JSONArray()
@@ -265,8 +265,8 @@ class StreamService:Service() {
                 if(reply.optString("connection",connectionKind())!=connectionKind()){wrongEndpoint++;continue}
                 when(reply.optString("status")) {
                     "busy"->{busyReplies++;continue}
-                    "incompatible"->error("Версии UDP-RDP несовместимы. Обновите оба приложения.")
-                    "wrongRoute"->error("Приёмник отклонил запрос: неверный способ подключения")
+                    "incompatible"->error("UDP-RDP 版本不兼容。请更新两个应用。")
+                    "wrongRoute"->error("接收端拒绝了请求：连接方式不正确")
                 }
                 if(reply.optInt("wire")!=Wire.VERSION || reply.optInt("capSchema")!=CodecNegotiation.SCHEMA){rejected++;continue}
                 val accepted=reply.optJSONArray("accepted") ?: continue
@@ -276,7 +276,7 @@ class StreamService:Service() {
                 // Prefer the requested resolution/codec. All alternatives retain
                 // the selected FPS and bitrate ceiling, with no mid-session mode change.
                 val choice=acceptedIndices.firstOrNull()
-                    ?: error("Приёмник не поддерживает ни один из ${available.size} совместимых режимов источника с выбранными FPS. Попробуйте меньший FPS.")
+                    ?: error("接收端不支持发送端提供的 ${available.size} 个兼容模式中符合所选 FPS 的任何模式。请尝试更低的 FPS。")
                 val hardware=CodecNegotiation.hardware(true)
                 val rate=lockedProfile?.bitrate ?: requireNotNull(options).getIntExtra("bitrate",12_000_000).coerceIn(2_000_000,50_000_000)
                 val choices=acceptedIndices.flatMap { index ->
@@ -290,12 +290,12 @@ class StreamService:Service() {
                 return Negotiated(choices,"confirmed; offered=${available.size}; accepted=${indices.size}; selected=$choice; requestedCodec=${options?.getStringExtra("codec")}"+match)
             }
             sessionReport?.noteEncoder("Capabilities timeout: target=$target:${Wire.CONTROL}; requests=$requests; received=$received; wrongEndpoint=$wrongEndpoint; rejected=$rejected; sendErrors=$sendErrors; busy=$busyReplies; connection=${connectionKind()}; bytes=${query.size}; receiveErrors=$receiveErrors; lastReply=$lastReply",generation)
-            if(busyReplies>0)error("Телевизор занят предыдущей трансляцией. Завершите её и повторите подключение.")
+            if(busyReplies>0)error("电视正忙于上一次投屏。请结束后再重新连接。")
         } finally {
             if(shared==null)socket.close()
             else if(!socket.isClosed)socket.soTimeout=10
         }
-        error(if(usbSession)"ТВ не ответил на запрос видеорежимов. Проверьте подключение и одинаковую версию UDP-RDP на обоих устройствах." else "Wi-Fi: нет подтверждения подключения и видеорежимов. Проверьте сеть и обновите оба приложения.")
+        error(if(usbSession)"电视未响应视频模式请求。请检查连接，并确认两台设备上的 UDP-RDP 版本一致。" else "Wi-Fi: 未收到连接和视频模式的确认。请检查网络并更新两个应用。")
     }
     private var pendingResize:Runnable?=null
     private fun debounceResize(w:Int,h:Int) {
@@ -337,7 +337,7 @@ class StreamService:Service() {
                         sessionReport?.noteEncoder("Resize retained existing encoder: source=${w}x${h}; mode=${first.mode}",generation)
                         return@onSuccess
                     }
-                    startupStatus="Подготовка видео…"
+                    startupStatus="正在准备视频…"
                     runCatching {
                         var started:EncoderChoice?=null
                         var failure:EncoderStartupFailure?=null
@@ -358,14 +358,14 @@ class StreamService:Service() {
                                 sessionReport?.noteEncoder("Encoder candidate rejected: ${choice.mode}; ${e.message}",generation+1)
                             }
                         }
-                        val choice=started ?: throw (failure ?: IllegalStateException("Нет запущенного видеорежима"))
+                        val choice=started ?: throw (failure ?: IllegalStateException("没有已启动的视频模式"))
                         val opts=requireNotNull(options)
                         val desired=StreamResolution.fromShortEdge(opts.getIntExtra("shortEdge",1080)).dimensions(w,h)
                         val wantedShort=minOf(desired.width,desired.height)
                         val actualShort=minOf(choice.mode.width,choice.mode.height)
                         if(actualShort.toLong()*100<wantedShort.toLong()*98 || choice.mode.mime!=(opts.getStringExtra("codec") ?: "video/avc")) {
                             val codecLabel=if(choice.mode.mime=="video/hevc")"HEVC" else "AVC"
-                            val notice="Совместимый режим: ${choice.mode.width}×${choice.mode.height} · ${choice.mode.fps} FPS · $codecLabel"
+                            val notice="兼容模式: ${choice.mode.width}×${choice.mode.height} · ${choice.mode.fps} FPS · $codecLabel"
                             main.post { if(active.get())android.widget.Toast.makeText(this,notice,android.widget.Toast.LENGTH_LONG).show() }
                         }
                         if(!controlStarted && active.get()) { controlStarted=true;startControl();restartAudio() }
@@ -375,7 +375,7 @@ class StreamService:Service() {
         }
     }
     private val callback=object:MediaProjection.Callback() {
-        override fun onStop() { if(active.get()){ endReason="Захват экрана остановлен системой или пользователем";main.post { if(!destroyed.get())stopSelf() } } }
+        override fun onStop() { if(active.get()){ endReason="屏幕采集已被系统或用户停止";main.post { if(!destroyed.get())stopSelf() } } }
         override fun onCapturedContentResize(width:Int,height:Int) {
             if(active.get()) {
                 sessionReport?.noteEncoder("CapturedContentResize ${width}x${height}",generation)
@@ -390,7 +390,7 @@ class StreamService:Service() {
     override fun onBind(i:Intent?)=null
     override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int {
         when(i?.action) {
-            STOP -> { endReason="Остановка на смартфоне";stopSelf() }
+            STOP -> { endReason="手机端停止";stopSelf() }
             AUDIO -> if(active.get()) handler.post {
                 if(!active.get())return@post
                 val enabled=i.getBooleanExtra("audio",false) &&
@@ -411,7 +411,7 @@ class StreamService:Service() {
                 if(usbSession) {
                     val connection=i.getStringExtra("usbConnectionId")
                     if(connection!=null)usbLease=UsbSenderBridge.stream(true,connection)
-                    if(connection==null || UsbSenderBridge.connectionId()!=connection || i.getStringExtra("ip")!=UsbTunnel.HOST) { endReason="ADB USB недоступен";stopSelf();return START_NOT_STICKY }
+                    if(connection==null || UsbSenderBridge.connectionId()!=connection || i.getStringExtra("ip")!=UsbTunnel.HOST) { endReason="ADB USB 不可用";stopSelf();return START_NOT_STICKY }
                     usbConnectionId=connection
                 }
                 main.removeCallbacks(sourceWatch);main.post(sourceWatch)
@@ -419,14 +419,14 @@ class StreamService:Service() {
                 targetAddress=i.getStringExtra("ip")
                 running=true
                 if(usbSession)prepareDisplay(i) else {
-                    startupStatus="Проверка сетевого подключения…"
+                    startupStatus="正在检查网络连接…"
                     handler.post {
                         if(!active.get())return@post
                         try {
                             sessionReport=if(i.getBooleanExtra("saveReport",true))runCatching { SessionReport.open(this,i) }.getOrNull() else null
                             host=InetAddress.getByName(i.getStringExtra("ip"))
                             lanRoute=LanRoute.find(this,host)
-                                ?: error("Wi-Fi: не найден локальный маршрут к телевизору")
+                                ?: error("Wi-Fi: 未找到通往电视的本地路由")
                             val route=requireNotNull(mediaRoute())
                             sessionReport?.noteEncoder("LAN route: "+route.interfaceName+"; local="+route.local+"; target="+host+"; pinned="+route.pinned,0)
                             session=UUID.randomUUID().toString()
@@ -447,16 +447,16 @@ class StreamService:Service() {
     private fun prepareDisplay(i:Intent) {
                 val short=if(i.getBooleanExtra("fitDisplayResolution",false))i.getIntExtra("shortEdge",1080) else 0
                 if(short==0) {
-                    startupStatus="Проверка возможностей устройств…"
+                    startupStatus="正在检查设备能力…"
                     startCapture(i);return
                 }
-                startupStatus="Настройка дисплея…"
+                startupStatus="正在配置显示屏…"
                 val controller=DisplayPowerController(this) { message -> if(active.get())fail(IllegalStateException(message)) }
                 displayPower=controller
                 controller.prepare(short) { profile ->
                     if(active.get() && displayPower===controller) {
                         fitProfile=profile
-                        startupStatus="Проверка возможностей устройств…"
+                        startupStatus="正在检查设备能力…"
                         startCapture(i)
                     }
                 }
@@ -473,10 +473,10 @@ class StreamService:Service() {
                         ManualTuning.switchMode(i.getIntExtra("tvPhaseMode",0)),ManualTuning.audioTarget(i.getIntExtra("audioTargetMs",0)))
                     if(usbSession)session=UUID.randomUUID().toString()
                     remoteAudioFec=false;remoteAudioOpus=false;remoteAudioNegotiated=false
-                    endReason="Остановка на смартфоне / завершение сервиса"
+                    endReason="手机端停止 / 服务结束"
                     if(sessionReport==null)sessionReport=if(i.getBooleanExtra("saveReport",true)) runCatching { SessionReport.open(this,i) }.onFailure {
                         android.util.Log.e("UDP-RDP","Could not create session report",it)
-                        main.post { if(!destroyed.get())android.widget.Toast.makeText(this,"Не удалось создать отчёт в Download",android.widget.Toast.LENGTH_LONG).show() }
+                        main.post { if(!destroyed.get())android.widget.Toast.makeText(this,"无法在 Download 中创建报告",android.widget.Toast.LENGTH_LONG).show() }
                     }.getOrNull() else null
                     sessionReport?.noteEncoder("Display geometry fit=${fitProfile!=null}; requestedFps=${i.getIntExtra("fps",60)}; actualRefreshHz=${runCatching { getSystemService(DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate }.getOrNull()}; physicalModeHz=${runCatching { getSystemService(DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode?.refreshRate }.getOrNull()}",0)
                     if(usbSession)sessionReport?.noteEncoder("Connection: ADB USB / TCP video / Opus without FEC",0)
@@ -489,11 +489,11 @@ class StreamService:Service() {
                     val bounds=if(Build.VERSION.SDK_INT>=30) getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds else android.graphics.Rect(0,0,metrics.widthPixels,metrics.heightPixels)
                     if(usbSession)host=InetAddress.getByName(i.getStringExtra("ip"))
                     if(!usbSession) {
-                        check(host!=null && mediaRoute()?.valid(host)==true) { "Проверенный сетевой маршрут потерян; подключитесь повторно" }
+                        check(host!=null && mediaRoute()?.valid(host)==true) { "已确认的网络路由丢失；请重新连接" }
                         sessionReport?.noteEncoder("LAN interface=${lanRoute?.interfaceName}; local=${lanRoute?.local}; target=$host",generation)
                     }
                     if(usbSession)control=Wire.socket(route=mediaRoute(),peer=host).apply { soTimeout=10 }
-                    else check(control?.isClosed==false && session.isNotBlank()) { "Управляющий канал Wi-Fi не подготовлен" }
+                    else check(control?.isClosed==false && session.isNotBlank()) { "Wi-Fi 控制通道未就绪" }
                     if(i.getStringExtra("transport")=="legacy") video=Wire.socket(route=mediaRoute(),peer=host).apply { sendBufferSize=512*1024 }
                     if(active.get()) {
                         networkReady=true
@@ -511,8 +511,8 @@ class StreamService:Service() {
     }
     private fun foreground() {
         val manager=getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("stream_active_v2","Активная трансляция UDP-RDP",NotificationManager.IMPORTANCE_LOW).apply {
-            description="Постоянное уведомление во время передачи экрана и звука"
+        manager.createNotificationChannel(NotificationChannel("stream_active_v2","UDP-RDP 正在投屏",NotificationManager.IMPORTANCE_LOW).apply {
+            description="传输屏幕和声音期间保持常驻通知"
             setShowBadge(false)
         })
         startForeground(1,streamNotification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
@@ -520,20 +520,20 @@ class StreamService:Service() {
     private fun streamNotification():Notification {
         val stop=PendingIntent.getService(this,1,Intent(this,StreamService::class.java).setAction(STOP),PendingIntent.FLAG_IMMUTABLE)
         val open=PendingIntent.getActivity(this,2,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val builder=Notification.Builder(this,"stream_active_v2").setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("UDP-RDP · Активная трансляция")
-            .setContentText("Передача экрана по Wi-Fi работает в фоне").setContentIntent(open).setOngoing(true)
+        val builder=Notification.Builder(this,"stream_active_v2").setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("UDP-RDP · 正在投屏")
+            .setContentText("正在后台通过 Wi-Fi 传输屏幕").setContentIntent(open).setOngoing(true)
             .setOnlyAlertOnce(true).setShowWhen(true).setCategory(Notification.CATEGORY_SERVICE)
-            .addAction(Notification.Action.Builder(null,"Остановить трансляцию",stop).build())
+            .addAction(Notification.Action.Builder(null,"停止投屏",stop).build())
         if(Build.VERSION.SDK_INT>=31)builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         return builder.build().apply { flags=flags or Notification.FLAG_NO_CLEAR }
     }
     private fun fail(t:Throwable) {
         if(destroyed.get())return
-        endReason="Ошибка: "+(t.message ?: t.javaClass.simpleName)
+        endReason="错误: "+(t.message ?: t.javaClass.simpleName)
         android.util.Log.e("UDP-RDP","Stream error",t)
         main.post {
             if(!destroyed.get()) {
-                android.widget.Toast.makeText(this,"UDP-RDP: "+(t.message ?: "ошибка трансляции"),android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this,"UDP-RDP: "+(t.message ?: "投屏出错"),android.widget.Toast.LENGTH_LONG).show()
                 stopSelf()
             }
         }
@@ -544,7 +544,7 @@ class StreamService:Service() {
         sourceW=w; sourceH=h
         if(reason!="startup_no_picture" && reason!="async_fallback")sourceBlockedSince.set(0)
         val i=options!!
-        val choice=requireNotNull(selectedEncoder) { "Не согласована конфигурация кодера" }
+        val choice=requireNotNull(selectedEncoder) { "编码器配置未协商" }
         val info=choice.info
         if(fallbackCodecName!=info.name){fallbackCodecName=info.name;asyncRejected=false;vendorLatencyRejected=false}
         val (mime,width,height,fps)=choice.mode
@@ -558,7 +558,7 @@ class StreamService:Service() {
         display?.surface=null
         activeNativeTx?.cancel()
         encodeThread?.join(2000)
-        check(encodeThread?.isAlive!=true && !networkStopFailed.get()) { "Предыдущий видеопоток не завершился безопасно" }
+        check(encodeThread?.isAlive!=true && !networkStopFailed.get()) { "上一个视频流未安全结束" }
         encodeThread=null;codecCallStartedMs=0L;lastEncoderOutputMs=0L;callbackDrainWindow.snapshot();preCallbackAgeWindow.snapshot()
         sentPayloadBytes.set(0)
         if(!active.get())return
@@ -566,12 +566,12 @@ class StreamService:Service() {
         encoderOutput?.close();encoderOutput=null
         encoder=null; surface=null
         val targetBitrate=requireNotNull(lockedProfile).bitrate
-        require(targetBitrate in vc.bitrateRange.lower..vc.bitrateRange.upper) { "Выбранный битрейт не поддерживается кодером" }
+        require(targetBitrate in vc.bitrateRange.lower..vc.bitrateRange.upper) { "所选码率不受编码器支持" }
         val initialBitrate=targetBitrate
         smoothPackets=false;videoCongested=false;remoteDecoderEpoch=0L;localVideoPressure.set(0)
         actualBitrate=initialBitrate;sourceDrops.set(0);fecLevel=3;fecPressure.set(false)
         lockedSummary=width.toString()+"×"+height+" · "+fps+" FPS · "+
-            String.format(java.util.Locale.US,"%.1f",initialBitrate/1_000_000.0)+" Мбит/с · "+if(mime=="video/hevc")"HEVC" else "AVC"
+            String.format(java.util.Locale.US,"%.1f",initialBitrate/1_000_000.0)+" Mbps · "+if(mime=="video/hevc")"HEVC" else "AVC"
         sessionReport?.noteEncoder("Preset bitrate=$targetBitrate; fixed target=$initialBitrate",generation+1)
         // Give the hardware a modest operating-rate hint without increasing capture
         // FPS. Optional hints fall back to the negotiated rate on rejection.
@@ -632,7 +632,7 @@ class StreamService:Service() {
             var input:Surface?=null
             var vendorHint=false
             try {
-                check(c.codecInfo.isHardwareAccelerated && !c.codecInfo.isSoftwareOnly) { "Выбран программный кодер ${c.name}" }
+                check(c.codecInfo.isHardwareAccelerated && !c.codecInfo.isSoftwareOnly) { "选中的是软件编码器 ${c.name}" }
                 if(allowVendor && Build.VERSION.SDK_INT>=31) {
                     vendorHint=runCatching {
                         vendorLatencyKey in c.supportedVendorParameters &&
@@ -705,7 +705,7 @@ class StreamService:Service() {
                     }
                 }
             }
-            error("Трансляция остановлена")
+            error("投屏已停止")
         }
         val runningCodec=try { configure() } catch(e:Exception) { throw EncoderStartupFailure(e) }
         val callbacks=encoderOutput
@@ -754,13 +754,13 @@ class StreamService:Service() {
         if(usbSession && !UsbSenderBridge.videoListenerReady()) {
             val now=SystemClock.elapsedRealtime()
             if(usbVideoWaitSince==0L)usbVideoWaitSince=now
-            if(now-usbVideoWaitSince>5000L)fail(IllegalStateException("ADB USB: видеоканал не готов"))
+            if(now-usbVideoWaitSince>5000L)fail(IllegalStateException("ADB USB: 视频通道未就绪"))
             return
         }
         usbVideoWaitSince=0L
         runCatching {
             val d=requireNotNull(display);val input=requireNotNull(surface)
-            check(input.isValid) { "Недействительная Surface кодера" }
+            check(input.isValid) { "编码器 Surface 无效" }
             val attachStart=SystemClock.elapsedRealtime()
             d.surface=input
             sessionReport?.noteEncoder("CaptureAttach: surfaceValid=${input.isValid}; size=${virtualWidth}x${virtualHeight}; dpi=$virtualDpi; attachCallMs=${SystemClock.elapsedRealtime()-attachStart}",gen)
@@ -1280,7 +1280,7 @@ class StreamService:Service() {
                 // The worker still owns its native handle and in-flight lease.
                 // Never start a second generation over a transport that did not stop.
                 networkStopFailed.set(true)
-                if(active.get())handler.post { fail(IllegalStateException("Видеотранспорт не завершился безопасно")) }
+                if(active.get())handler.post { fail(IllegalStateException("视频传输未安全结束")) }
             }
             val stats=pool.stats()
             sessionReport?.noteEncoder("DirectPool allocated=${stats.allocated}; reused=${stats.reused}; cachedBytes=${stats.cachedBytes}",currentSpec.generation)
@@ -1361,7 +1361,7 @@ class StreamService:Service() {
                     val silence=now-lastAck
                     val contactSilence=now-maxOf(lastAck,lastAcceptedProbeMs)
                     if(silence>=RecoveryWatch.TIMEOUT_MS) {
-                        handler.post { if(spec?.generation==current.generation)fail(IllegalStateException("Связь с приёмником не восстановлена за 15 секунд")) }
+                        handler.post { if(spec?.generation==current.generation)fail(IllegalStateException("15 秒内未能恢复与接收端的连接")) }
                         if(spec?.generation==current.generation)break else continue
                     }
                     if(contactSilence>=RecoveryWatch.SHOW_MS) {
@@ -1430,7 +1430,7 @@ class StreamService:Service() {
                         val receivedUs=System.nanoTime()/1000
                         val j=Wire.parse(data,p.length)
                         if(p.address==h && j?.optString("session")==session) {
-                            if(j.optString("type")=="stop") { sessionReport?.accept(j);endReason=j.optString("receiverError").take(360).takeIf { it.isNotBlank() }?.let { "Ошибка приёмника: $it" } ?: "Остановка на телевизоре";main.post { if(!destroyed.get())stopSelf() }; break }
+                            if(j.optString("type")=="stop") { sessionReport?.accept(j);endReason=j.optString("receiverError").take(360).takeIf { it.isNotBlank() }?.let { "接收端错误: $it" } ?: "电视端停止";main.post { if(!destroyed.get())stopSelf() }; break }
                             if(j.optInt("generation")==current.generation && spec?.generation==current.generation) {
                                 if(j.optString("type")=="probeAck" && j.optInt("wire")==Wire.VERSION) {
                                     val id=j.optLong("id",-1);val t0=j.optLong("t0",-1);val t1=j.optLong("t1",-1)
@@ -1779,7 +1779,7 @@ class StreamService:Service() {
                 val app=applicationContext
                 report.finish(endReason) { saved ->
                     Handler(Looper.getMainLooper()).post {
-                        val message=if(saved!=null) "Отчёт сохранён: Download/$saved" else "Не удалось сохранить отчёт в Download"
+                        val message=if(saved!=null) "报告已保存: Download/$saved" else "无法将报告保存到 Download"
                         android.widget.Toast.makeText(app,message,android.widget.Toast.LENGTH_LONG).show()
                     }
                 }

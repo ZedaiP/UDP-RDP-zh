@@ -38,7 +38,7 @@ class StreamQualityPresetTest {
         assertEquals(16,StreamQualityPreset.migrateBitrate(StreamResolution.QHD.ordinal,0,16,false))
     }
     @Test fun fixedQualityAndUiMapping() {
-        assertEquals(listOf("Скорость","Баланс","Качество"),StreamQualityPreset.entries.map{it.label})
+        assertEquals(listOf("流畅","均衡","画质"),StreamQualityPreset.entries.map{it.label})
         assertEquals(listOf(StreamResolution.HD,StreamResolution.FULL_HD,StreamResolution.NATIVE),StreamQualityPreset.entries.map{it.resolution})
         assertEquals(listOf(720,1080,0),StreamQualityPreset.entries.map{it.resolution.shortEdge})
         assertEquals(listOf(60,60,30),StreamQualityPreset.entries.map{it.fps})

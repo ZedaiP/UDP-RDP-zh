@@ -18,28 +18,28 @@ class Updater(private val activity: Activity, private val asset: String) {
     private val target get() = File(File(activity.cacheDir,"updates").apply { mkdirs() },asset)
     private var pending = false
     private fun ui(action:()->Unit) = activity.runOnUiThread { if (!activity.isFinishing && !activity.isDestroyed) action() }
-    private fun error(e: Exception) = ui { Ui.showDialog(activity,AlertDialog.Builder(activity).setTitle("Обновление").setMessage(e.message ?: "Ошибка").setPositiveButton("Закрыть",null).create(),AlertDialog.BUTTON_POSITIVE) }
+    private fun error(e: Exception) = ui { Ui.showDialog(activity,AlertDialog.Builder(activity).setTitle("更新").setMessage(e.message ?: "错误").setPositiveButton("关闭",null).create(),AlertDialog.BUTTON_POSITIVE) }
     private fun connection(url:String) = (URL(url).openConnection() as HttpsURLConnection).apply {
         connectTimeout=15000; readTimeout=30000
         setRequestProperty("User-Agent","UDP-RDP")
         setRequestProperty("Accept","application/vnd.github+json")
     }
     fun check() {
-        Toast.makeText(activity,"Проверка обновлений…",Toast.LENGTH_SHORT).show()
+        Toast.makeText(activity,"正在检查更新…",Toast.LENGTH_SHORT).show()
         thread {
             try {
                 val c=connection("https://api.github.com/repos/$repo/releases/latest")
                 val j=try { JSONObject(c.inputStream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
                 val tag=j.getString("tag_name")
-                val next=tag.substringAfterLast('.').toLongOrNull() ?: error("Неверная версия релиза")
+                val next=tag.substringAfterLast('.').toLongOrNull() ?: error("发行版本号无效")
                 val current=activity.packageManager.getPackageInfo(activity.packageName,0).longVersionCode
-                if(next<=current) { ui { Toast.makeText(activity,"Установлена последняя версия",Toast.LENGTH_LONG).show() }; return@thread }
+                if(next<=current) { ui { Toast.makeText(activity,"已安装最新版本",Toast.LENGTH_LONG).show() }; return@thread }
                 val assets=j.getJSONArray("assets")
-                val a=(0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name")==asset } ?: error("APK не найден")
+                val a=(0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name")==asset } ?: error("未找到 APK")
                 val url=a.getString("browser_download_url")
                 require(url.startsWith("https://github.com/$repo/releases/download/"))
-                ui { Ui.showDialog(activity,AlertDialog.Builder(activity).setTitle("Доступна версия $tag").setMessage("Скачать и установить обновление?")
-                    .setNegativeButton("Отмена",null).setPositiveButton("Обновить") { _,_-> download(url,a.optLong("size")) }.create()) }
+                ui { Ui.showDialog(activity,AlertDialog.Builder(activity).setTitle("有可用版本 $tag").setMessage("下载并安装更新？")
+                    .setNegativeButton("取消",null).setPositiveButton("更新") { _,_-> download(url,a.optLong("size")) }.create()) }
             } catch(e:Exception) { error(e) }
         }
     }
@@ -51,8 +51,8 @@ class Updater(private val activity: Activity, private val asset: String) {
             setPadding(Ui.dp(activity,24),Ui.dp(activity,12),Ui.dp(activity,24),Ui.dp(activity,12))
             addView(bar,LinearLayout.LayoutParams(-1,-2))
         }
-        val dialog=AlertDialog.Builder(activity).setTitle("Загрузка обновления").setView(content).setCancelable(false)
-            .setNegativeButton("Отменить") { _,_-> cancelled.set(true) }.create()
+        val dialog=AlertDialog.Builder(activity).setTitle("正在下载更新").setView(content).setCancelable(false)
+            .setNegativeButton("取消") { _,_-> cancelled.set(true) }.create()
         Ui.showDialog(activity,dialog)
         thread {
             val tmp=File(target.parentFile,asset+".part.apk")
@@ -64,16 +64,16 @@ class Updater(private val activity: Activity, private val asset: String) {
                         while(true) { if(cancelled.get()) throw java.util.concurrent.CancellationException(); val n=input.read(buffer); if(n<0) break; output.write(buffer,0,n); total+=n
                             if(size>0) ui { bar.progress=(total*100/size).toInt().coerceIn(0,100) }
                         }
-                        if(size>0) require(total==size) { "Неполная загрузка" }
+                        if(size>0) require(total==size) { "下载不完整" }
                     } }
                 } finally { c.disconnect() }
                 if(cancelled.get()) throw java.util.concurrent.CancellationException()
                 val pm=activity.packageManager
-                val info=pm.getPackageArchiveInfo(tmp.absolutePath,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES) ?: error("Некорректный APK")
+                val info=pm.getPackageArchiveInfo(tmp.absolutePath,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES) ?: error("APK 无效")
                 val installed=pm.getPackageInfo(activity.packageName,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-                require(info.packageName==activity.packageName && info.longVersionCode>installed.longVersionCode) { "Неверный пакет или версия" }
+                require(info.packageName==activity.packageName && info.longVersionCode>installed.longVersionCode) { "包名或版本不正确" }
                 val signers=info.signingInfo?.apkContentsSigners?.toSet().orEmpty()
-                require(signers.isNotEmpty() && signers==installed.signingInfo?.apkContentsSigners?.toSet()) { "Подпись APK не совпадает" }
+                require(signers.isNotEmpty() && signers==installed.signingInfo?.apkContentsSigners?.toSet()) { "APK 签名不匹配" }
                 target.delete(); check(tmp.renameTo(target))
                 ui { dialog.dismiss(); install() }
             } catch(e:Exception) { tmp.delete(); ui { dialog.dismiss() }; if(!cancelled.get()) error(e) }

@@ -43,14 +43,14 @@ class ModeLauncherActivity:Activity() {
             if(bold)typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
         }
         page.addView(heading("UDP-RDP",28f,Color.WHITE,true))
-        page.addView(heading("Выберите режим работы",20f,Ui.mint,true))
-        page.addView(heading("Как вы хотите использовать это устройство?",13f,Ui.muted))
+        page.addView(heading("选择工作模式",20f,Ui.mint,true))
+        page.addView(heading("您想如何使用这台设备？",13f,Ui.muted))
         val send=modeCard(AppMode.SEND,R.drawable.mode_send,
-            "Транслировать экран и звук на другое устройство")
+            "将屏幕和声音投屏到另一台设备")
         val receive=modeCard(AppMode.RECEIVE,R.drawable.mode_receive,
-            "Смотреть трансляцию с другого устройства")
+            "观看另一台设备的投屏")
         for(card in listOf(send,receive))page.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
-        page.addView(heading("Режим можно изменить в настройках после завершения трансляции.",12f,Ui.muted),
+        page.addView(heading("投屏结束后可在设置中更改模式。",12f,Ui.muted),
             LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
         scroll.addView(center,FrameLayout.LayoutParams(-1,-2))
         root.addView(scroll,FrameLayout.LayoutParams(-1,-1))

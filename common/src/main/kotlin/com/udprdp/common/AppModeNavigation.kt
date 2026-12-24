@@ -7,8 +7,8 @@ import android.content.Intent
 import android.widget.Toast
 
 enum class AppMode(val stored:String,val component:String,val label:String) {
-    SEND("send","com.udprdp.sender.MainActivity","Отправка"),
-    RECEIVE("receive","com.udprdp.receiver.MainActivity","Приём");
+    SEND("send","com.udprdp.sender.MainActivity","发送"),
+    RECEIVE("receive","com.udprdp.receiver.MainActivity","接收");
     companion object {
         fun fromStored(value:String?):AppMode?=entries.firstOrNull { it.stored==value }
     }
@@ -26,7 +26,7 @@ object AppModeNavigation {
     fun open(activity:Activity,mode:AppMode,beforeSwitch:()->Unit={}) {
         // Persist before navigating; never start the other role if saving failed.
         if(!activity.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString(KEY,mode.stored).commit()) {
-            Toast.makeText(activity,"Не удалось сохранить режим",Toast.LENGTH_LONG).show()
+            Toast.makeText(activity,"无法保存模式",Toast.LENGTH_LONG).show()
             return
         }
         beforeSwitch()
@@ -36,14 +36,14 @@ object AppModeNavigation {
     }
     fun confirmSwitch(activity:Activity,target:AppMode,canSwitch:()->Boolean,beforeSwitch:()->Unit) {
         fun unavailable() {
-            Toast.makeText(activity,"Сначала завершите трансляцию и дождитесь освобождения ресурсов",Toast.LENGTH_LONG).show()
+            Toast.makeText(activity,"请先结束推流并等待资源释放",Toast.LENGTH_LONG).show()
         }
         if(!canSwitch()){unavailable();return}
         Ui.showDialog(activity,AlertDialog.Builder(activity)
-            .setTitle("Сменить режим работы?")
-            .setMessage("Новый режим: "+target.label+". Настройки отправки и приёма сохранятся.")
-            .setNegativeButton("Отмена",null)
-            .setPositiveButton("Сменить") { _,_->
+            .setTitle("切换工作模式？")
+            .setMessage("新模式："+target.label+"。发送与接收设置将会保留。")
+            .setNegativeButton("取消",null)
+            .setPositiveButton("切换") { _,_->
                 if(canSwitch())open(activity,target,beforeSwitch) else unavailable()
             }.create())
     }

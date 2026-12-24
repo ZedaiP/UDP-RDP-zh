@@ -26,9 +26,9 @@ class NativeVideo private constructor(private var handle: Long) : AutoCloseable 
         @JvmStatic private external fun cancelNative(handle: Long)
         @JvmStatic private external fun closeNative(handle: Long)
         fun open(host: InetAddress, spec: StreamSpec, receiver: Boolean, videoQos: Boolean = false, route:LocalRoute?=null, normalDeltaMbps:Int=0, largeDeltaMbps:Int=0): NativeVideo {
-            check(route==null || route.valid(host)) { "Сетевой интерфейс недоступен или конфликт маршрутов" }
+            check(route==null || route.valid(host)) { "网络接口不可用或路由冲突" }
             val h = openNative(host.address, Wire.VIDEO, spec.streamToken, spec.transport == "tcp", receiver, videoQos, spec.transport == "native_smooth",route?.local?.address,route?.takeIf { it.pinned }?.interfaceName,ManualTuning.deltaPacing(normalDeltaMbps),ManualTuning.deltaPacing(largeDeltaMbps))
-            check(h != 0L) { "Не удалось открыть видеотранспорт " + spec.transport }
+            check(h != 0L) { "无法打开视频传输 " + spec.transport }
             return NativeVideo(h)
         }
     }

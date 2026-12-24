@@ -13,6 +13,6 @@ object StreamOverlay {
         val age=metrics.getOrNull(CAPTURE_TO_SURFACE_MS)?.takeIf { it.isFinite() && it>=0 && fps!=null && fps>0 }
         val bitrate=metrics.getOrNull(ENCODER_BITRATE_MBPS)?.takeIf { it.isFinite() && it>0 }
         val rateText=bitrate?.let { String.format(Locale.ROOT,"%.1f",it).replace('.',',') } ?: "—"
-        return "${width} × ${height} · $rateText Мбит/с · ${fps?.roundToInt() ?: "—"} FPS · ${age?.let { "≈ ${it.roundToInt()}" } ?: "—"} мс"
+        return "${width} × ${height} · $rateText Mbps · ${fps?.roundToInt() ?: "—"} FPS · ${age?.let { "≈ ${it.roundToInt()}" } ?: "—"} ms"
     }
 }

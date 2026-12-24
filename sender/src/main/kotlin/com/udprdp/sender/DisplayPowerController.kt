@@ -41,7 +41,7 @@ internal class DisplayPowerController(context:Context, private val onError:(Stri
     private var prepared:((DisplayFitProfile?)->Unit)?=null
     private var stableSamples=0
     private var verifyUntil=0L
-    private val timeout=Runnable { if(!closed && remote==null)fail("Shizuku не подключился. Настройка дисплея отменена.") }
+    private val timeout=Runnable { if(!closed && remote==null)fail("Shizuku 未连接。显示设置已取消。") }
     private val verify=object:Runnable {
         override fun run() {
             if(closed || failed)return
@@ -56,7 +56,7 @@ internal class DisplayPowerController(context:Context, private val onError:(Stri
                 val callback=prepared;prepared=null
                 callback?.invoke(p)
             } else if(SystemClock.elapsedRealtime()<verifyUntil)main.postDelayed(this,150L)
-            else fail("Смартфон не применил выбранные разрешение или DPI.")
+            else fail("手机未应用所选分辨率或 DPI。")
         }
     }
     private val connection=object:ServiceConnection {
@@ -68,11 +68,11 @@ internal class DisplayPowerController(context:Context, private val onError:(Stri
             val short=requestedShort
             worker.execute {
                 val applied=IntArray(3)
-                val error=runCatching { service.prepareDisplay(token,short,applied) }.getOrElse { "Не удалось настроить дисплей через Shizuku" }
+                val error=runCatching { service.prepareDisplay(token,short,applied) }.getOrElse { "无法通过 Shizuku 配置显示屏" }
                 main.post {
                     if(!closed && !failed) {
                         if(error.isNotEmpty())fail(error)
-                        else if(applied.any { it<=0 })fail("Shizuku не вернул применённый профиль дисплея")
+                        else if(applied.any { it<=0 })fail("Shizuku 未返回已应用的显示配置")
                         else {
                             profile=DisplayFitProfile(applied[0],applied[1],applied[2])
                             stableSamples=0;verifyUntil=SystemClock.elapsedRealtime()+5000L;main.post(verify)
@@ -82,19 +82,19 @@ internal class DisplayPowerController(context:Context, private val onError:(Stri
             }
         }
         override fun onServiceDisconnected(name:ComponentName) {
-            if(!closed)fail("Связь с Shizuku потеряна.")
+            if(!closed)fail("与 Shizuku 的连接已断开。")
         }
     }
     fun prepare(shortEdge:Int,onReady:(DisplayFitProfile?)->Unit) {
         if(closed || bound)return
-        if(restoring){fail("Дождитесь восстановления исходных настроек дисплея");return}
-        if(!authorized()){fail("Для трансляции запустите Shizuku и предоставьте доступ.");return}
+        if(restoring){fail("请等待原始显示设置恢复完成");return}
+        if(!authorized()){fail("要使用投屏，请启动 Shizuku 并授予访问权限。");return}
         requestedShort=shortEdge;prepared=onReady
         try {
             bound=true
             Shizuku.bindUserService(args,connection)
             main.postDelayed(timeout,5000L)
-        } catch(_:Exception) { fail("Не удалось подключить управление дисплеем через Shizuku.") }
+        } catch(_:Exception) { fail("无法通过 Shizuku 连接显示控制服务。") }
     }
     private fun fail(message:String) {
         if(closed || failed)return

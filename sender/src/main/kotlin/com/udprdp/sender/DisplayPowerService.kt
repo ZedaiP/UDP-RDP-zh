@@ -44,34 +44,34 @@ class DisplayPowerService : IDisplayPowerService.Stub() {
         output.lineSequence().firstOrNull { it.trim().startsWith(prefix) }?.substringAfter(':')?.trim()
 
     @Synchronized override fun prepareDisplay(token:IBinder,shortEdge:Int,appliedProfile:IntArray):String {
-        if(original!=null || owner!=null)return "Уже существует активная настройка дисплея"
-        if(appliedProfile.size!=3)return "Неподдерживаемый формат профиля дисплея"
-        val sizes=wm("size") ?: return "Не удалось прочитать разрешение"
-        val densities=wm("density") ?: return "Не удалось прочитать DPI"
+        if(original!=null || owner!=null)return "已存在生效中的显示设置"
+        if(appliedProfile.size!=3)return "不支持的显示配置格式"
+        val sizes=wm("size") ?: return "无法读取分辨率"
+        val densities=wm("density") ?: return "无法读取 DPI"
         val sizePattern=Regex("[0-9]+x[0-9]+")
         val physical=value(sizes,"Physical size:")?.takeIf { sizePattern.matches(it) }
-            ?:return "Неподдерживаемый формат разрешения"
+            ?:return "不支持的分辨率格式"
         val overrideSize=value(sizes,"Override size:")
-        if(overrideSize!=null && !sizePattern.matches(overrideSize))return "Неподдерживаемое исходное разрешение"
+        if(overrideSize!=null && !sizePattern.matches(overrideSize))return "不支持的原始分辨率"
         val physicalDpi=value(densities,"Physical density:")?.toIntOrNull()
-        if(physicalDpi==null || physicalDpi<=0)return "Неподдерживаемый DPI"
+        if(physicalDpi==null || physicalDpi<=0)return "不支持的 DPI"
         val overrideDpi=value(densities,"Override density:")
-        if(overrideDpi!=null && (overrideDpi.toIntOrNull() ?: 0)<=0)return "Неподдерживаемый исходный DPI"
+        if(overrideDpi!=null && (overrideDpi.toIntOrNull() ?: 0)<=0)return "不支持的原始 DPI"
         val native=physical.split('x').map { it.toIntOrNull() ?: 0 }
-        if(native.size!=2 || native.any { it<=0 })return "Неподдерживаемое физическое разрешение"
+        if(native.size!=2 || native.any { it<=0 })return "不支持的物理分辨率"
         val profile=runCatching { DisplayFitProfile.fromShortEdge(shortEdge,native[0],native[1]) }.getOrNull()
-            ?:return "Неизвестный профиль разрешения"
+            ?:return "未知的分辨率配置"
         val size=overrideSize ?: "reset"
         val density=overrideDpi ?: "reset"
         val targetSize=profile.naturalSize(native[0],native[1]).takeIf { it!=(overrideSize ?: physical) }
         val targetDpi=profile.density.toString().takeIf { it!=(overrideDpi ?: physicalDpi.toString()) }
-        if(!acquire(token))return "Не удалось связать настройки дисплея с трансляцией"
+        if(!acquire(token))return "无法将显示设置与投屏会话关联"
         original=Snapshot(size,density)
         val geometryOk=(targetSize==null || wm("size",targetSize)!=null) &&
             (targetDpi==null || wm("density",targetDpi)!=null)
         if(!geometryOk) {
             if(restore())clearOwner()
-            return "Прошивка отклонила разрешение или DPI"
+            return "系统固件拒绝了该分辨率或 DPI"
         }
         appliedProfile[0]=profile.width
         appliedProfile[1]=profile.height

@@ -57,9 +57,9 @@ class LocalRoute(val local: Inet4Address, val interfaceName: String) {
 
     /** Apply before bind/connect. No unrestricted socket if pinning failed. */
     fun prepare(socket: DatagramSocket, peer: InetAddress? = null) {
-        check(valid(peer)) { "Сетевой интерфейс недоступен или конфликт маршрутов" }
+        check(valid(peer)) { "网络接口不可用或路由冲突" }
         if (pinned) check(NativeVideo.pinInterface(socket, interfaceName)) {
-            "Не удалось закрепить сокет за сетевым интерфейсом"
+            "无法将 socket 绑定到网络接口"
         }
     }
 }

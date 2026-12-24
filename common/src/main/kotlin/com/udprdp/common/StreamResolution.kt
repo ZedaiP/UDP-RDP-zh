@@ -5,7 +5,7 @@ import kotlin.math.min
 /** Scale by the shorter source dimension, not the longer one. Native means
  * no scaling. Round down only for codec alignment; never upscale or crop. */
 enum class StreamResolution(val label:String,val shortEdge:Int) {
-    NATIVE("Родное разрешение",0),
+    NATIVE("原始分辨率",0),
     FULL_HD("1080p",1080),
     HD("720p",720),
     QHD("1440p",1440);
@@ -27,6 +27,6 @@ enum class StreamResolution(val label:String,val shortEdge:Int) {
 
     companion object {
         fun fromShortEdge(shortEdge:Int):StreamResolution =
-            entries.firstOrNull{it.shortEdge==shortEdge} ?: error("Неизвестное разрешение: $shortEdge")
+            entries.firstOrNull{it.shortEdge==shortEdge} ?: error("未知分辨率: $shortEdge")
     }
 }

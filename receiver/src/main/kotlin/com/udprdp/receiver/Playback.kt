@@ -62,7 +62,7 @@ class Playback(private val spec:StreamSpec,private val surface:Surface,private v
         fun afterLifecycle(action:()->Unit){lifecycle.execute { action() }}
         private fun describe(e:Throwable):String =
             if(e is MediaCodec.CodecException) "${e.message}; diagnostic=${e.diagnosticInfo}; code=${e.errorCode}; recoverable=${e.isRecoverable}; transient=${e.isTransient}"
-            else "${e.javaClass.simpleName}: ${e.message ?: "ошибка"}"
+            else "${e.javaClass.simpleName}: ${e.message ?: "错误"}"
         private fun annexB(data:ByteBuffer):Boolean {
             val p=data.position()
             return data.remaining()>=4&&data.get(p)==0.toByte()&&data.get(p+1)==0.toByte()&&
@@ -84,7 +84,7 @@ class Playback(private val spec:StreamSpec,private val surface:Surface,private v
             (if(CodecNegotiation.supports(info,mode))10 else 0)+CodecNegotiation.performanceScore(info,mode)
         }
         val candidates=ordered.sortedByDescending { it.name==preferredDecoder?.substringBefore("|") }
-        check(candidates.isNotEmpty()) { "Нет аппаратного декодера ${spec.codec} ${spec.width}×${spec.height}" }
+        check(candidates.isNotEmpty()) { "没有可用的硬件解码器 ${spec.codec} ${spec.width}×${spec.height}" }
         val full=DecoderHints("low-latency",true,true,Build.VERSION.SDK_INT>=30&&low,true)
         val conservative=DecoderHints("compatible",false,false,false,true)
         val minimal=DecoderHints("minimal",false,false,false,false)
@@ -100,7 +100,7 @@ class Playback(private val spec:StreamSpec,private val surface:Surface,private v
             val preferredParts=preferredDecoder?.split("|").orEmpty()
             val orderedModes=modes.sortedByDescending { info.name==preferredParts.getOrNull(0) && it.name==preferredParts.getOrNull(1) }
             for(hints in orderedModes.distinctBy { listOf(it.priority,it.rate,it.lowLatency,it.inputSize,it.largeInput) }) {
-                check(active.get() && surface.isValid) { "Поверхность декодера недоступна" }
+                check(active.get() && surface.isValid) { "解码器画面层不可用" }
                 val format=MediaFormat.createVideoFormat(spec.codec,spec.width,spec.height).apply {
                     if(hints.priority) setInteger(MediaFormat.KEY_PRIORITY,0)
                     if(hints.rate) {
@@ -133,7 +133,7 @@ class Playback(private val spec:StreamSpec,private val surface:Surface,private v
             }
         }
         decoderInfo=failures.joinToString(" | ").takeLast(850)
-        throw IllegalStateException("Не удалось запустить аппаратный декодер ${spec.codec} ${spec.width}×${spec.height}/${spec.fps}: "+failures.lastOrNull(),cause)
+        throw IllegalStateException("无法启动硬件解码器 ${spec.codec} ${spec.width}×${spec.height}/${spec.fps}: "+failures.lastOrNull(),cause)
     }
     @Volatile var audioWanted=spec.audio && allowAudio
     @Volatile var clockOffsetUs:Long?=null
@@ -659,13 +659,13 @@ class Playback(private val spec:StreamSpec,private val surface:Surface,private v
                     val senderDrop=(sourceDrops-lastSourceDrops).coerceAtLeast(0);lastSourceDrops=sourceDrops
                     val waitDrop=waitingDrops.getAndSet(0)
                     val lost=losses.getAndSet(0);val fix=repairs.getAndSet(0);val drop=dropped.getAndSet(0);val over=overload.getAndSet(0)
-                    fun avg(sum:Long,n:Int)=if(n>0) "${sum/n/1000} мс" else "—"
+                    fun avg(sum:Long,n:Int)=if(n>0) "${sum/n/1000} ms" else "—"
                     val mode=when(spec.transport){"native"->"Adaptive RTP/RS";"native_smooth"->"RTP Smooth";"tcp"->"TCP";else->"UDP XOR"}
                     val text="$mode | RX ${rx*1000/elapsed} / IN ${sub*1000/elapsed} / Surface ${r*1000/elapsed} FPS\n"+
-                        "Кодер ${avg(enc,en)} · декодер ${avg(d,r)} · RX→Surface ${avg(ms,r)}\n"+
-                        "Оценка захват→Surface ${avg(end,endN)} · RTT ${if(clockRttUs>=0) "${clockRttUs/1000} мс" else "—"}\n"+
-                        "Потери $lost · FEC $fix · пропуск $drop · очередь $over · джиттер ${(jitterUs/1000).toInt()} мс\n"+
-                        "Битрейт ${actualBitrate/1000000.0} Мбит/с · sender drop $senderDrop · ожидание IDR $waitDrop"
+                        "编码器 ${avg(enc,en)} · 解码器 ${avg(d,r)} · RX→Surface ${avg(ms,r)}\n"+
+                        "估计采集→Surface ${avg(end,endN)} · RTT ${if(clockRttUs>=0) "${clockRttUs/1000} ms" else "—"}\n"+
+                        "丢包 $lost · FEC $fix · 跳过 $drop · 队列 $over · 抖动 ${(jitterUs/1000).toInt()} ms\n"+
+                        "码率 ${actualBitrate/1000000.0} Mbps · sender drop $senderDrop · 等待 IDR $waitDrop"
                     val packetCount=packets.getAndSet(0);val invalidCount=invalid.getAndSet(0)
                     // A count accumulated across quiet periods is not congestion. Keep hard loss immediate.
                     if(spec.isNativeUdp){

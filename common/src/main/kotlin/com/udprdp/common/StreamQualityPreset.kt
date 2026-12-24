@@ -3,9 +3,9 @@ package com.udprdp.common
 /** User-selected quality ceiling. Resolution indices are stable for existing
  * preferences: index 0 is native capture size, 1 is 1080p, 2 is 720p. */
 enum class StreamQualityPreset(val label:String,val resolution:StreamResolution,val fps:Int,val mbps:Int) {
-    SPEED("Скорость",StreamResolution.HD,60,6),
-    BALANCE("Баланс",StreamResolution.FULL_HD,60,10),
-    QUALITY("Качество",StreamResolution.NATIVE,30,14);
+    SPEED("流畅",StreamResolution.HD,60,6),
+    BALANCE("均衡",StreamResolution.FULL_HD,60,10),
+    QUALITY("画质",StreamResolution.NATIVE,30,14);
 
     val resolutionIndex:Int get()=resolution.ordinal
     val fpsIndex:Int get()=streamFps.indexOf(fps)

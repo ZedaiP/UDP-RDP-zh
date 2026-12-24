@@ -32,7 +32,7 @@ class MainActivity:Activity() {
     private val usb by lazy { UsbReceiverBridge(this) {
         handler.post {
             if(active.get() && session!=null && sessionUsb) {
-                receiverError="ADB USB отключён";stopSession(false)
+                receiverError="ADB USB 已断开";stopSession(false)
             }
         }
     } }
@@ -138,7 +138,7 @@ class MainActivity:Activity() {
         val batch=org.json.JSONArray()
         telemetry.forEach { batch.put(it) }
         extra.put("telemetry",batch).put("tvInfo",
-            "${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE}; версия ${Ui.version(this)}; SurfaceView=${receiverOptions.surface}; VSync=${receiverOptions.balanced}; LowLatency=${receiverOptions.low}; DiscoveryBroadcast=paused; WiFiLockMode=$wifiLockMode")
+            "${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE}; 版本 ${Ui.version(this)}; SurfaceView=${receiverOptions.surface}; VSync=${receiverOptions.balanced}; LowLatency=${receiverOptions.low}; DiscoveryBroadcast=paused; WiFiLockMode=$wifiLockMode")
         // Reserve room for the control envelope; avoid IP fragmentation.
         while(batch.length()>1 && extra.toString().toByteArray(Charsets.UTF_8).size>1100)batch.remove(0)
         return extra
@@ -190,7 +190,7 @@ class MainActivity:Activity() {
             return
         }
         if(state.expired) {
-            receiverError="Связь не восстановлена за 15 секунд"
+            receiverError="15 秒内未恢复连接"
             stopSession(true);return
         }
         if(state.videoStalled && !videoStallVisible) {
@@ -213,7 +213,7 @@ class MainActivity:Activity() {
         // Playback owns keyframe requests; the UI watchdog only monitors the session.
         recoveryVisible=state.recovering
         loading?.visibility=if(state.recovering || rendered==0L) View.VISIBLE else View.GONE
-        loadingText?.text=if(probeOnly&&!state.recovering) "Диагностика сети…" else "Попытка подключения"
+        loadingText?.text=if(probeOnly&&!state.recovering) "正在诊断网络…" else "正在连接"
         val current=spec
         val working=player?.workingDecoder.orEmpty()
         if(!state.recovering && rendered>0 && current!=null && working.isNotBlank() && working!=cachedDecoder) {
@@ -236,7 +236,7 @@ class MainActivity:Activity() {
                 routeCheckedAt=now
                 val route=sessionRoute
                 if(session!=null && !sessionUsb && (route==null || !route.valid(peer?.address))) {
-                    receiverError="Wi-Fi: локальный сетевой интерфейс потерян";stopSession(false)
+                    receiverError="Wi-Fi：本地网络接口已断开";stopSession(false)
                 }
                 syncBeacons()
             }
@@ -333,14 +333,14 @@ class MainActivity:Activity() {
             typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
             setPadding(0,0,0,0)
         })
-        title.addView(Ui.text(this,"Локальная трансляция экрана",13f).apply {
+        title.addView(Ui.text(this,"本地屏幕投屏",13f).apply {
             setTextColor(Ui.muted);setPadding(0,Ui.dp(this@MainActivity,3),0,0)
         })
         header.addView(title,LinearLayout.LayoutParams(0,-2,1f))
-        val update=Ui.iconButton(this,com.udprdp.common.R.drawable.ui_refresh,"Проверить обновления") { updater.check() }
+        val update=Ui.iconButton(this,com.udprdp.common.R.drawable.ui_refresh,"检查更新") { updater.check() }
         header.addView(update,LinearLayout.LayoutParams(Ui.dp(this,56),Ui.dp(this,52)))
         if(AppModeNavigation.isUnified(this)) {
-            val settings=Ui.iconButton(this,com.udprdp.common.R.drawable.ui_settings,"Настройки") { showRoleSettings() }
+            val settings=Ui.iconButton(this,com.udprdp.common.R.drawable.ui_settings,"设置") { showRoleSettings() }
             header.addView(settings,LinearLayout.LayoutParams(Ui.dp(this,56),Ui.dp(this,52)).apply { leftMargin=Ui.dp(this@MainActivity,8) })
         }
         page.addView(header,LinearLayout.LayoutParams(-1,-2))
@@ -369,7 +369,7 @@ class MainActivity:Activity() {
             addView(logo,FrameLayout.LayoutParams(iconSize,iconSize,Gravity.CENTER))
         }
         card.addView(iconBox,LinearLayout.LayoutParams(haloSize,haloSize))
-        card.addView(Ui.text(this,"Готов к подключению",24f).apply {
+        card.addView(Ui.text(this,"准备连接",24f).apply {
             gravity=Gravity.CENTER;setTextColor(Color.WHITE)
             typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
         },LinearLayout.LayoutParams(-1,-2))
@@ -383,10 +383,10 @@ class MainActivity:Activity() {
         update.requestFocus()
     }
     private fun showRoleSettings() {
-        val settings=AlertDialog.Builder(this).setTitle("Настройки")
-            .setMessage("Режим работы: Приём")
-            .setNegativeButton("Закрыть",null)
-            .setPositiveButton("Сменить режим") { _,_->
+        val settings=AlertDialog.Builder(this).setTitle("设置")
+            .setMessage("工作模式：接收端")
+            .setNegativeButton("关闭",null)
+            .setPositiveButton("切换模式") { _,_->
                 AppModeNavigation.confirmSwitch(this,AppMode.SEND,
                     canSwitch={session==null && !closingSession && drainingSessions.get()==0},
                     beforeSwitch={stopReceiving()})
@@ -508,7 +508,7 @@ class MainActivity:Activity() {
                 handler.postDelayed({
                     if(active.get() && epoch.get()==token){
                         if(local!=null && sessionControl===local && session!=null) {
-                            receiverError="Управляющий канал $kind закрыт";stopSession(false)
+                            receiverError="控制通道 $kind 已关闭";stopSession(false)
                         }
                         slot.requested=false;syncBeacons()
                     }
@@ -686,7 +686,7 @@ class MainActivity:Activity() {
         diagnostic=null
         if(receiverOptions.overlay) {
             diagnostic=TextView(this).apply {
-                text=spec?.let { StreamOverlay.format(it.width,it.height,emptyList()) } ?: "— × — · — Мбит/с · — FPS · — мс";textSize=13f;setTextColor(Color.WHITE)
+                text=spec?.let { StreamOverlay.format(it.width,it.height,emptyList()) } ?: "— × — · — Mbps · — FPS · — ms";textSize=13f;setTextColor(Color.WHITE)
                 background=Ui.shape(this@MainActivity,0xB0000000.toInt(),10,0x30FFFFFF)
                 setPadding(Ui.dp(this@MainActivity,12),Ui.dp(this@MainActivity,6),Ui.dp(this@MainActivity,12),Ui.dp(this@MainActivity,6))
             }
@@ -702,7 +702,7 @@ class MainActivity:Activity() {
         }
         val progress=ProgressBar(this).apply { isIndeterminate=true;indeterminateTintList=ColorStateList.valueOf(Ui.mint) }
         indicator.addView(progress,LinearLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44)))
-        loadingText=Ui.text(this,"Попытка подключения",18f).apply { gravity=Gravity.CENTER }
+        loadingText=Ui.text(this,"正在连接",18f).apply { gravity=Gravity.CENTER }
         indicator.addView(loadingText,LinearLayout.LayoutParams(-2,-2).apply { topMargin=Ui.dp(this@MainActivity,10) })
         loading=indicator
         container.addView(indicator,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
@@ -787,7 +787,7 @@ class MainActivity:Activity() {
                         rebuildPlayerSurface()
                     } else {
                         receiverError=reason
-                        Toast.makeText(this,"Декодер: "+reason.take(220),Toast.LENGTH_LONG).show()
+                        Toast.makeText(this,"解码器："+reason.take(220),Toast.LENGTH_LONG).show()
                         stopSession(true)
                     }
                 }
@@ -852,9 +852,9 @@ class MainActivity:Activity() {
     override fun onBackPressed() {
         if(session!=null) {
             if(dialog?.isShowing==true) return
-            val builder=AlertDialog.Builder(this).setTitle("Завершить трансляцию?")
-                .setNegativeButton("Продолжить просмотр") { _,_-> dialog=null }
-                .setPositiveButton("Да, выйти") { _,_-> stopSession(true) }
+            val builder=AlertDialog.Builder(this).setTitle("结束投屏？")
+                .setNegativeButton("继续观看") { _,_-> dialog=null }
+                .setPositiveButton("退出") { _,_-> stopSession(true) }
             dialog=builder.create()
             Ui.showDialog(this,dialog!!)
         } else super.onBackPressed()

@@ -142,7 +142,7 @@ class MainActivity: Activity() {
     private fun requestFitPermission() {
         if(fitPermissionStage!=0 || StreamService.running)return
         if(Build.VERSION.SDK_INT<35) {
-            finishFitPermission(false,"Подгонка разрешения требует Android 15+");return
+            finishFitPermission(false,"分辨率适配需要 Android 15+");return
         }
         if(DisplayPowerController.authorized()) {
             finishFitPermission(true);return
@@ -155,7 +155,7 @@ class MainActivity: Activity() {
                 Shizuku.requestPermission(41);true
             } else false
         }.getOrDefault(false)
-        if(!requested)finishFitPermission(false,"Запустите Shizuku и предоставьте доступ UDP-RDP")
+        if(!requested)finishFitPermission(false,"请启动 Shizuku 并授予 UDP-RDP 访问权限")
     }
     private fun requestStreamPermission() {
         if(fitPermissionStage!=0)return
@@ -167,17 +167,17 @@ class MainActivity: Activity() {
         }.getOrDefault(false)
         if(!requested) {
             fitPermissionStage=0;refreshConnection()
-            Toast.makeText(this,"Для трансляции запустите Shizuku и разрешите доступ UDP-RDP",Toast.LENGTH_LONG).show()
+            Toast.makeText(this,"投屏前请启动 Shizuku 并允许 UDP-RDP 访问",Toast.LENGTH_LONG).show()
         }
     }
     private val screenPermissionListener=Shizuku.OnRequestPermissionResultListener { code, result ->
         if(code==41) handler.post {
             if(!isDestroyed && fitPermissionStage==2) {
                 fitPermissionStage=0;refreshConnection()
-                Toast.makeText(this,if(DisplayPowerController.authorized())"Доступ Shizuku получен. Нажмите «Запустить» повторно." else "Нет разрешения Shizuku",Toast.LENGTH_LONG).show()
+                Toast.makeText(this,if(DisplayPowerController.authorized())"已获得 Shizuku 权限，请再次点击「启动」。" else "未获得 Shizuku 权限",Toast.LENGTH_LONG).show()
             } else if(!isDestroyed && ::fitDisplay.isInitialized && fitPermissionStage==1) {
                 if(result==PackageManager.PERMISSION_GRANTED && DisplayPowerController.authorized())finishFitPermission(true)
-                else finishFitPermission(false,"Нет разрешения Shizuku")
+                else finishFitPermission(false,"未获得 Shizuku 权限")
             }
         }
     }
@@ -348,8 +348,8 @@ class MainActivity: Activity() {
         val titles=listOf("WI-FI","ADB USB")
         val kinds=listOf("lan","usb")
         val descriptions=listOf(
-            "Подключите смартфон и телевизор к одной сети Wi-Fi или телевизор к точке доступа смартфона. Используется RTP / UDP.",
-            "Передача изображения и игрового звука по USB-кабелю. Включите отладку по USB на смартфоне и подтвердите запрос доверия телевизору. Wi-Fi для трансляции не требуется."
+            "请将手机和电视连接到同一个 Wi-Fi 网络，或让电视连接手机的热点。使用 RTP / UDP。",
+            "通过 USB 线传输画面和游戏声音。请在手机上开启 USB 调试，并在电视上确认信任请求。投屏不需要 Wi-Fi。"
         )
         titles.forEachIndexed { index,title ->
             val card=stack().apply { setPadding(dp(14),dp(5),dp(14),dp(8)) }
@@ -381,7 +381,7 @@ class MainActivity: Activity() {
             connectionNames[index].setTextColor(if(selected)brightAccent else Color.WHITE)
             connectionMarks[index].text=if(selected)"✓" else "○"
             connectionMarks[index].setTextColor(if(selected)brightAccent else mutedColor)
-            if(Build.VERSION.SDK_INT>=30)card.stateDescription=if(selected)"Выбрано" else "Не выбрано"
+            if(Build.VERSION.SDK_INT>=30)card.stateDescription=if(selected)"已选" else "未选"
         }
         connectionMotion.show(connectionBodies,connectionBodies.getOrNull(connectionMode),anchor)
     }
@@ -418,7 +418,7 @@ class MainActivity: Activity() {
         }
         heading.addView(arrow,LinearLayout.LayoutParams(dp(48),dp(48)))
         val entry=Section(body,arrow)
-        if(Build.VERSION.SDK_INT>=30)outer.stateDescription="Свёрнуто"
+        if(Build.VERSION.SDK_INT>=30)outer.stateDescription="折叠"
         sections.getOrPut(parent){mutableListOf()}.add(entry)
         clickableCard(outer,20) { toggleSection(parent,entry,heading) }
         outer.full(heading)
@@ -435,7 +435,7 @@ class MainActivity: Activity() {
         else entry.arrow.rotation=rotation
         // Accordion state is independent of Android's inherited selected state.
         entry.open=open
-        if(Build.VERSION.SDK_INT>=30)(entry.body.parent as? View)?.stateDescription=if(open)"Раскрыто" else "Свёрнуто"
+        if(Build.VERSION.SDK_INT>=30)(entry.body.parent as? View)?.stateDescription=if(open)"展开" else "折叠"
     }
     private fun toggleSection(parent:LinearLayout,entry:Section,anchor:View) {
         // Finish a preset expansion before changing its nested content height.
@@ -510,7 +510,7 @@ class MainActivity: Activity() {
             if(control.max!=shownValues.lastIndex)control.max=shownValues.lastIndex
             if(control.progress!=position)control.progress=position
             control.isEnabled=enabled
-            value.text=if(auto)"Авто · "+(if(estimatedDefault)"≈" else "")+format(display) else format(display)
+            value.text=if(auto)"自动 · "+(if(estimatedDefault)"≈" else "")+format(display) else format(display)
             if(Build.VERSION.SDK_INT>=30)control.stateDescription=value.text
             updating=false
         }
@@ -544,15 +544,15 @@ class MainActivity: Activity() {
         }
         val setting=CustomSetting(resetValue,::setValue)
         registerCustomSetting(root,control,setting)
-        val reset=icon(com.udprdp.common.R.drawable.ui_refresh,"Сброс: "+title,reset=true,action=setting::reset)
+        val reset=icon(com.udprdp.common.R.drawable.ui_refresh,"重置："+title,reset=true,action=setting::reset)
         heading.addView(reset,LinearLayout.LayoutParams(dp(38),dp(38)).apply { leftMargin=dp(6) })
         card.full(heading)
         card.space(6);card.full(value);card.space(6)
         val adjustments=line()
-        val minus=icon(com.udprdp.common.R.drawable.ui_chevron,"Уменьшить: "+title) {
+        val minus=icon(com.udprdp.common.R.drawable.ui_chevron,"减小："+title) {
             setValue(ManualTuning.stepValue(numericValues,requested,stepReference(),-1))
         }.apply { rotation=90f }
-        val plus=icon(com.udprdp.common.R.drawable.ui_chevron,"Увеличить: "+title) {
+        val plus=icon(com.udprdp.common.R.drawable.ui_chevron,"增大："+title) {
             setValue(ManualTuning.stepValue(numericValues,requested,stepReference(),1))
         }.apply { rotation=-90f }
 
@@ -683,9 +683,9 @@ class MainActivity: Activity() {
         if(id in setOf("fit_display_resolution_v1","transmit_audio","tv_overlay","save_report")) {
             divider(item);art(item,meta.second,86)
             val note=when(id) {
-                "transmit_audio" -> "Игровой звук передаётся вместе с изображением. Громкость смартфона не изменяется автоматически."
-                "tv_overlay" -> "Показатели помогают оценить стабильность потока."
-                else -> "Отчёт помогает найти причины задержек и сбоев."
+                "transmit_audio" -> "游戏声音会随画面一起传输，手机音量不会自动变化。"
+                "tv_overlay" -> "指标可帮助你评估画面流的稳定性。"
+                else -> "报告可帮助排查延迟和故障的原因。"
             }
             if(id!="fit_display_resolution_v1")item.full(label(note,12f,mutedColor).apply { gravity=Gravity.CENTER })
         }
@@ -694,29 +694,29 @@ class MainActivity: Activity() {
         return control
     }
     private fun settingInfo(id:String):Pair<String,String> = when(id) {
-        "codec" -> "Аппаратное сжатие видео. HEVC эффективнее при одинаковом битрейте, если поддерживается устройствами." to "chip"
-        "resolution" -> "Размер изображения без растяжения и увеличения выше родного." to "quality"
-        "fps" -> "Целевая частота кадров; фактическая зависит от источника." to "speed"
-        "bitrate" -> "Целевой битрейт кодера фиксируется на выбранном значении. UDP адаптирует защиту от потерь и темп отправки, не снижая битрейт." to "network"
-        "mode" -> "CBR поддерживает выбранную цель, VBR меняет объём данных по сложности сцены. Цель не снижается автоматически при перегрузке сети." to "network"
-        "key_interval_v4" -> "Период опорных кадров для восстановления изображения." to "frames"
-        "low" -> "Запрашивает режим минимальной задержки аппаратного кодера." to "speed"
-        "noB" -> "Убирает переупорядочивание B-кадров при поддержке кодером." to "frames"
-        "realtime" -> "Запрашивает высокий приоритет кодирования." to "chip"
-        "encoder_headroom_v71" -> "Запрашивает резерв производительности кодера при поддержке. Может увеличить нагрев." to "chip"
-        "async_encoder_v70" -> "Получает готовые кадры через callback; при ошибке доступен обычный режим." to "chip"
-        "tv_low" -> "Запрашивает минимальную задержку аппаратного декодера." to "speed"
-        "tv_surface" -> "Прямой вывод на SurfaceView; выключение выбирает TextureView." to "quality"
-        "tv_balanced" -> "Адаптивно выравнивает отображение кадров на ТВ." to "frames"
-        "custom_vendor_latency" -> "Оптимизация Qualcomm при поддержке Low Latency. Вкл. — меньше задержка; выкл. — возможна лучшая совместимость, но риск фризов." to "chip"
-        "custom_tv_phase" -> "Привязка кадров к фазе экрана. Вкл. — ровнее показ; выкл. — возможна меньшая задержка, но риск рывков. Pacer остаётся активным." to "frames"
-        "tv_wifi_high" -> "Эксперимент для ТВ с Android до 14. По умолчанию выключен; может ухудшить плавность. В стандартных пресетах используется Low Latency." to "network"
-        "transmit_audio" -> "Передавать внутренний звук игры на телевизор." to "audio"
-        "transport_v4" -> "RTP / UDP — обычный режим; TCP — только для диагностики." to "network"
-        "video_qos" -> "Запрашивает сетевую маркировку AF41, если сеть её учитывает." to "network"
-        "tv_overlay" -> "Показывать FPS, задержку и состояние трансляции." to "stats"
-        "save_report" -> "Записывать диагностический отчёт в Download после сеанса." to "report"
-        "fit_display_resolution_v1" -> "Подгоняет экран под формат 16:9 и выбранное качество." to "screen"
+        "codec" -> "硬件视频编码。在设备支持的情况下，相同码率下 HEVC 效率更高。" to "chip"
+        "resolution" -> "画面尺寸，不拉伸，也不会放大到超过原生分辨率。" to "quality"
+        "fps" -> "目标帧率；实际帧率取决于信号源。" to "speed"
+        "bitrate" -> "编码器的目标码率固定为所选值。UDP 会调整丢包保护和发送节奏，不会降低码率。" to "network"
+        "mode" -> "CBR 维持所选目标，VBR 根据画面复杂度调整数据量。网络拥塞时目标不会自动降低。" to "network"
+        "key_interval_v4" -> "用于恢复画面的关键帧间隔。" to "frames"
+        "low" -> "请求硬件编码器的最低延迟模式。" to "speed"
+        "noB" -> "在编码器支持时取消 B 帧重排序。" to "frames"
+        "realtime" -> "请求较高的编码优先级。" to "chip"
+        "encoder_headroom_v71" -> "在支持时请求编码器性能余量，可能增加发热。" to "chip"
+        "async_encoder_v70" -> "通过回调获取编码完成的帧；出错时使用普通模式。" to "chip"
+        "tv_low" -> "请求硬件解码器的最低延迟。" to "speed"
+        "tv_surface" -> "直接输出到 SurfaceView；关闭时使用 TextureView。" to "quality"
+        "tv_balanced" -> "在电视上自适应平滑帧的显示。" to "frames"
+        "custom_vendor_latency" -> "在支持 Low Latency 时启用 Qualcomm 优化。开启——延迟更低；关闭——兼容性可能更好，但有卡顿风险。" to "chip"
+        "custom_tv_phase" -> "将帧对齐到屏幕的刷新相位。开启——显示更平稳；关闭——延迟可能更低，但有抖动风险。Pacer 保持启用。" to "frames"
+        "tv_wifi_high" -> "适用于 Android 14 以下电视的实验选项。默认关闭；可能降低流畅度。标准预设使用 Low Latency。" to "network"
+        "transmit_audio" -> "将游戏内部声音传输到电视。" to "audio"
+        "transport_v4" -> "RTP / UDP 为普通模式；TCP 仅用于诊断。" to "network"
+        "video_qos" -> "如果网络识别该标记，则请求 AF41 网络标记。" to "network"
+        "tv_overlay" -> "显示 FPS、延迟和投屏状态。" to "stats"
+        "save_report" -> "会话结束后将诊断报告保存到 Download。" to "report"
+        "fit_display_resolution_v1" -> "将屏幕调整为 16:9 并匹配所选画质。" to "screen"
         else -> "" to "chip"
     }
     // Each page has a normal scrolling column and a fixed, fading header above it.
@@ -754,7 +754,7 @@ class MainActivity: Activity() {
         headerBars.add(bar)
         fun headerButton(icon:Int,description:String)=Ui.iconButton(this,icon,description,callback)
         if(buttonText!="⚙") {
-            bar.addView(headerButton(com.udprdp.common.R.drawable.ui_back,"Назад"),
+            bar.addView(headerButton(com.udprdp.common.R.drawable.ui_back,"返回"),
                 LinearLayout.LayoutParams(dp(48),dp(48)).apply { rightMargin=dp(12) })
         }
         val titles=stack().apply {
@@ -763,7 +763,7 @@ class MainActivity: Activity() {
         }
         bar.addView(titles,LinearLayout.LayoutParams(0,-2,1f))
         if(buttonText=="⚙")bar.addView(
-            headerButton(com.udprdp.common.R.drawable.ui_settings,"Настройки"),
+            headerButton(com.udprdp.common.R.drawable.ui_settings,"设置"),
             LinearLayout.LayoutParams(dp(48),dp(48)))
         overlay.full(bar)
         overlay.space(24)
@@ -783,18 +783,18 @@ class MainActivity: Activity() {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))
             } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this,"Не найдено приложение для открытия ссылки",Toast.LENGTH_SHORT).show()
+                Toast.makeText(this,"未找到可打开链接的应用",Toast.LENGTH_SHORT).show()
             }
         }
         val content=stack().apply {
             background=shape(Ui.panel,24,borderColor)
             elevation=dp(18).toFloat()
             setPadding(dp(20),dp(19),dp(20),dp(20))
-            full(label("О программе",22f,Color.WHITE,true))
+            full(label("关于",22f,Color.WHITE,true))
             space(12)
-            full(label("Версия " + Ui.version(this@MainActivity),14f,mutedColor))
+            full(label("版本 " + Ui.version(this@MainActivity),14f,mutedColor))
             space(12)
-            full(label("Разработал josywtf",15f,Color.WHITE,true))
+            full(label("由 josywtf 开发",15f,Color.WHITE,true))
             space(14)
             full(line().apply {
                 addView(button("4PDA") { openLink("https://4pda.to/forum/index.php?showuser=11268484") },
@@ -805,7 +805,7 @@ class MainActivity: Activity() {
             space(8)
             full(button("Telegram") { openLink("http://t.me/josywtf") })
             space(12)
-            full(button("Закрыть",true) { dialog.dismiss() })
+            full(button("关闭",true) { dialog.dismiss() })
         }
         // Keep space around the card for a soft elevation shadow, even on small displays.
         val scroll=ScrollView(this).apply {
@@ -898,28 +898,28 @@ class MainActivity: Activity() {
         screen.addView(appSettings, LinearLayout.LayoutParams(-1, -1))
 
         val main = scrolling(home)
-        header(home,main,"UDP-RDP","Локальная трансляция экрана","⚙") { showPage(2) }
-        val connection = card(main, "Подключение")
-        connectionTitle = label("Поиск телевизоров…",16f,accentColor,true)
+        header(home,main,"UDP-RDP","本地屏幕投屏","⚙") { showPage(2) }
+        val connection = card(main, "连接")
+        connectionTitle = label("正在搜索电视…",16f,accentColor,true)
         val stateRow=line()
         searchProgress=ProgressBar(this).apply { isIndeterminate=true;indeterminateTintList=ColorStateList.valueOf(accentColor) }
         stateRow.addView(searchProgress,LinearLayout.LayoutParams(dp(22),dp(22)).apply { rightMargin=dp(10) })
         stateRow.addView(connectionTitle,LinearLayout.LayoutParams(0,-2,1f))
         connection.full(stateRow);connection.space(5)
-        status=label("Откройте UDP-RDP на телевизоре в той же сети.",13f,mutedColor)
+        status=label("请在同一网络中的电视上打开 UDP-RDP。",13f,mutedColor)
         connection.full(status)
         devices=stack()
         connection.full(devices)
-        main.full(label("Пресеты",19f,Color.WHITE,true))
+        main.full(label("预设",19f,Color.WHITE,true))
         main.space(10)
         presetStack=stack()
         main.full(presetStack)
-        val descriptions=listOf("Меньшая нагрузка на видеопоток — подходит для динамичных игр.", "Чёткое изображение и высокая частота кадров.", "Максимальная детализация: родное разрешение, либо до 2560×1440 при подгонке разрешения.")
+        val descriptions=listOf("画面流负载更低——适合节奏快的游戏。", "画面清晰，帧率高。", "细节最丰富：原生分辨率，适配分辨率时最高 2560×1440。")
         val kinds=listOf("speed","balance","quality")
         StreamQualityPreset.entries.forEachIndexed { index,preset ->
             val detail=addPreset(preset.label,descriptions[index],kinds[index],index)
             val values=line()
-            listOf(if(preset.resolution==StreamResolution.NATIVE)"Родное" else preset.resolution.label,preset.fps.toString()+" FPS",preset.mbps.toString()+" Мбит/с").forEachIndexed { i,value ->
+            listOf(if(preset.resolution==StreamResolution.NATIVE)"原生" else preset.resolution.label,preset.fps.toString()+" FPS",preset.mbps.toString()+" Mbps").forEachIndexed { i,value ->
                 val chip=label(value,13f,Color.WHITE,true).apply {
                     gravity=Gravity.CENTER; background=shape(fieldColor,12);setPadding(dp(5),dp(10),dp(5),dp(10))
                 }
@@ -928,47 +928,47 @@ class MainActivity: Activity() {
             }
             detail.full(values);detail.space(6)
         }
-        customBody=addPreset("Свои параметры","Настройте качество, кодер и воспроизведение вручную.","custom",StreamQualityPreset.entries.size)
+        customBody=addPreset("自定义","手动调整画质、编码器和播放。","custom",StreamQualityPreset.entries.size)
         customSummary=label("",13f,brightAccent,true)
         customBody.full(customSummary);customBody.space(8)
         val options=customBody
         settingsNotice = label("", 12f, mutedColor)
         options.full(settingsNotice)
         options.space(10)
-        val video = section(options, "Качество изображения", "Кодек, разрешение, FPS и битрейт")
-        codec = spinner(video, "Аппаратный кодек", supported.map { if (it == "video/avc") "H.264 / AVC" else "H.265 / HEVC" }, "codec")
-        resolution = spinner(video, "Разрешение", StreamResolution.entries.map{it.label}, "resolution", 1)
-        fps = spinner(video, "Частота кадров", StreamQualityPreset.streamFps.map{it.toString()}, "fps", 1)
-        bitrate=tuningSlider(video,"Целевой битрейт","network","bitrate_v3",(2..50).toList(),initial=defaultBitrate(),
-            format={ "$it Мбит/с" },description=settingInfo("bitrate").first,
+        val video = section(options, "画面质量", "编码器、分辨率、FPS 和码率")
+        codec = spinner(video, "硬件编码器", supported.map { if (it == "video/avc") "H.264 / AVC" else "H.265 / HEVC" }, "codec")
+        resolution = spinner(video, "分辨率", StreamResolution.entries.map{it.label}, "resolution", 1)
+        fps = spinner(video, "帧率", StreamQualityPreset.streamFps.map{it.toString()}, "fps", 1)
+        bitrate=tuningSlider(video,"目标码率","network","bitrate_v3",(2..50).toList(),initial=defaultBitrate(),
+            format={ "$it Mbps" },description=settingInfo("bitrate").first,
             resetValue=::defaultBitrate,stepReference=::defaultBitrate,changed=::refreshSummary)
-        mode = spinner(video, "Режим битрейта", listOf("CBR", "VBR"), "mode")
+        mode = spinner(video, "码率模式", listOf("CBR", "VBR"), "mode")
 
-        val latency = section(options, "Задержка и кодер", "Производительность и ключевые кадры")
-        key = spinner(latency, "Интервал ключевых кадров", listOf("0.5 с", "1 с", "2 с", "5 с", "10 с (игровой)", "20 с", "30 с", "60 с"), "key_interval_v4", 4)
-        low = toggle(latency, "Режим низкой задержки (Low Latency)", "low", true)
-        noB = toggle(latency, "Отключить B-кадры", "noB", true)
-        realtime = toggle(latency, "Приоритет реального времени", "realtime", true)
-        asyncEncoder = toggle(latency, "Асинхронный кодер (с автоматическим откатом)", "async_encoder_v70", true)
+        val latency = section(options, "延迟与编码器", "性能与关键帧")
+        key = spinner(latency, "关键帧间隔", listOf("0.5 秒", "1 秒", "2 秒", "5 秒", "10 秒（游戏）", "20 秒", "30 秒", "60 秒"), "key_interval_v4", 4)
+        low = toggle(latency, "低延迟模式（Low Latency）", "low", true)
+        noB = toggle(latency, "禁用 B 帧", "noB", true)
+        realtime = toggle(latency, "实时优先", "realtime", true)
+        asyncEncoder = toggle(latency, "异步编码器（自动回退）", "async_encoder_v70", true)
 
-        val receiver = section(options, "Воспроизведение на ТВ", "Декодер и вывод")
-        tvLow = toggle(receiver, "Низкая задержка декодера", "tv_low", true)
-        tvSurface = toggle(receiver, "SurfaceView (выкл. — TextureView)", "tv_surface", true)
-        tvBalanced = toggle(receiver, "Адаптивная плавность кадров", "tv_balanced", true)
+        val receiver = section(options, "电视播放", "解码器与输出")
+        tvLow = toggle(receiver, "解码器低延迟", "tv_low", true)
+        tvSurface = toggle(receiver, "SurfaceView（关闭时用 TextureView）", "tv_surface", true)
+        tvBalanced = toggle(receiver, "帧自适应平滑", "tv_balanced", true)
         // Preserve the effective old preference: either old switch could disable audio.
         if(!prefs.contains("transmit_audio")) {
             prefs.edit().putBoolean("transmit_audio",prefs.getBoolean("audio",true) && !prefs.getBoolean("tv_mute",false))
                 .remove("audio").remove("tv_mute").apply()
         }
         appOptions = scrolling(appSettings)
-        header(appSettings,appOptions,"Настройки","","Назад") { showPage(0) }
+        header(appSettings,appOptions,"设置","","返回") { showPage(0) }
         // A single compact, focusable settings row; no nested button or extra scroll target.
         val roleCard=line().apply {
             background=shape(panelColor,20,borderColor)
             setPadding(dp(16),dp(8),dp(16),dp(10))
             addView(stack().apply {
-                full(label("Режим работы",17f,Color.WHITE,true))
-                space(3);full(label("Отправка · Сменить режим",12f,mutedColor))
+                full(label("工作模式",17f,Color.WHITE,true))
+                space(3);full(label("发送端 · 切换模式",12f,mutedColor))
             },LinearLayout.LayoutParams(0,-2,1f))
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(com.udprdp.common.R.drawable.ui_chevron)
@@ -984,9 +984,9 @@ class MainActivity: Activity() {
                 beforeSwitch={discoveryStarted=false;syncDiscovery();save()})
         }
         appOptions.full(roleCard);appOptions.space(12)
-        setupConnectionMethods(section(appOptions,"Способ подключения","Локальная сеть, прямое соединение или USB"))
-        val playback=section(appOptions,"Трансляция","Звук и дисплей смартфона")
-        transmitAudio=toggle(playback,"Передача звука","transmit_audio",true)
+        setupConnectionMethods(section(appOptions,"连接方式","局域网、直连或 USB"))
+        val playback=section(appOptions,"投屏","手机声音与屏幕")
+        transmitAudio=toggle(playback,"传输声音","transmit_audio",true)
         transmitAudio.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("transmit_audio",checked).apply()
             if(StreamService.running) {
@@ -996,23 +996,23 @@ class MainActivity: Activity() {
             }
         }
 
-        val network = section(options,"Сеть","Транспорт и приоритет Wi-Fi")
-        val diagnostic = section(appOptions, "Диагностика", "Показатели и отчёт")
+        val network = section(options,"网络","传输方式与 Wi-Fi 优先级")
+        val diagnostic = section(appOptions, "诊断", "指标与报告")
         // Do not carry an old XOR or forced Smooth preference into the new engine.
-        transport = spinner(network, "Транспорт для диагностики", listOf("Адаптивный RTP / UDP (обычный режим)", "TCP (тест)"), "transport_v4")
-        videoQos = toggle(network, "Приоритет Wi-Fi AF41 (эксперимент)", "video_qos", false)
-        val experimental=section(options,"Экспериментально","Тонкая настройка кодера, кадров, сети и звука")
+        transport = spinner(network, "诊断用传输方式", listOf("自适应 RTP / UDP（普通模式）", "TCP（测试）"), "transport_v4")
+        videoQos = toggle(network, "Wi-Fi 优先级 AF41（实验性）", "video_qos", false)
+        val experimental=section(options,"实验性","细调编码器、帧、网络和声音")
         tvWifi=toggle(experimental,"Wi-Fi High Performance","tv_wifi_high",false)
         tvWifi.setOnCheckedChangeListener { _,checked -> prefs.edit().putBoolean("tv_wifi_high",checked).apply() }
         val rateValues=listOf(ManualTuning.AUTO)+ManualTuning.rates
         fun rateLabel(value:Int)="$value FPS"
         val previousRate=if(prefs.getBoolean("encoder_headroom_v71",false))120 else 0
         encoderCap=tuningSlider(experimental,"Encoder FPS CAP","speed","custom_encoder_cap",rateValues,format=::rateLabel,
-            description="Лимит FPS на входе кодера. Выше — запас для плавности, но больше нагрузка; ниже — риск пропусков. Ручная настройка для потока 60 FPS.",
+            description="编码器输入端的 FPS 上限。调高——为流畅度留出余量，但负载更大；调低——可能丢帧。仅 60 FPS 画面流可手动调整。",
             stepReference={ VideoMode("",0,0,selectedFps()).encoderMaxFps.toInt() },
             manualEnabled={selectedFps()==60},estimatedDefault=true)
         encoderRate=tuningSlider(experimental,"Operating Rate","chip","custom_encoder_rate",rateValues,initial=previousRate,format=::rateLabel,
-            description="Резерв скорости кодера, не FPS потока. Выше — возможна меньшая задержка, но больше нагрев. Ручная настройка для потока 60 FPS при поддержке кодером.",
+            description="编码器的速度余量，并非画面流的 FPS。调高——延迟可能更低，但发热更大。仅当编码器支持且画面流为 60 FPS 时可手动调整。",
             stepReference={ ManualTuning.preferredOperatingRate(selectedFps(),false,low.isChecked && (isUsb || (realtime.isChecked && transport.selectedItemPosition==0))) },
             manualEnabled={selectedFps()==60},estimatedDefault=true)
         if(!prefs.contains("custom_encoder_rate") && previousRate!=0)prefs.edit().putInt("custom_encoder_rate",previousRate).apply()
@@ -1023,33 +1023,33 @@ class MainActivity: Activity() {
 
         val deltaRates=listOf(ManualTuning.AUTO)+ManualTuning.deltaPacingRates
         val deltaEnabled={ !isUsb && transport.selectedItemPosition==0 }
-        normalDeltaPacing=tuningSlider(experimental,"Отправка обычных P-кадров","network","custom_normal_delta_mbps",deltaRates,
-            format={ "$it Мбит/с" },description="Целевая скорость RTP для кадров меньше 128 КиБ. Выше — быстрее отправка, но возможны сетевые потери. При перегрузке действует авто.",
+        normalDeltaPacing=tuningSlider(experimental,"普通 P 帧发送","network","custom_normal_delta_mbps",deltaRates,
+            format={ "$it Mbps" },description="小于 128 KiB 的帧的 RTP 目标速度。调高——发送更快，但可能出现网络丢包。过载时使用自动值。",
             stepReference={ ManualTuning.deltaPacingReference(bitrate.progress+2,false) },manualEnabled=deltaEnabled,estimatedDefault=true)
-        largeDeltaPacing=tuningSlider(experimental,"Отправка крупных P-кадров","network","custom_large_delta_mbps",deltaRates,
-            format={ "$it Мбит/с" },description="Целевая скорость RTP для кадров от 128 КиБ. Выше — меньше очередь, но возможны потери. Сеть и дедлайн ограничивают скорость.",
+        largeDeltaPacing=tuningSlider(experimental,"大 P 帧发送","network","custom_large_delta_mbps",deltaRates,
+            format={ "$it Mbps" },description="128 KiB 及以上帧的 RTP 目标速度。调高——队列更短，但可能丢包。网络与截止时间会限制速度。",
             stepReference={ ManualTuning.deltaPacingReference(bitrate.progress+2,true) },manualEnabled=deltaEnabled,estimatedDefault=true)
 
-        tvPacerWait=tuningSlider(experimental,"Ожидание Frame Pacer","speed","custom_tv_pacer_wait_ms",(0..FramePacer.MAX_WAIT_MS).toList(),
-            format={ "$it мс" },
-            description="Лимит ожидания Pacer. Меньше — ниже задержка, риск рывков; больше — запас плавности. Предел зависит от FPS и возраста кадра.",
+        tvPacerWait=tuningSlider(experimental,"Frame Pacer 等待","speed","custom_tv_pacer_wait_ms",(0..FramePacer.MAX_WAIT_MS).toList(),
+            format={ "$it ms" },
+            description="Pacer 的等待上限。调小——延迟更低，但可能抖动；调大——为流畅度留余量。上限取决于 FPS 和帧的年龄。",
             stepReference={ FramePacer.resolveWaitMs(0,selectedFps(),tvLow.isChecked && !tvBalanced.isChecked) })
         tvPhase=toggle(experimental,"Frame Pacer · VSync","custom_tv_phase",true,manualMode=true)
-        audioTarget=tuningSlider(experimental,"Цель аудиобуфера","audio","custom_audio_target",listOf(0)+ManualTuning.audioTargets,
-            format={ "$it мс" },
-            description="Минимальная цель аудиобуфера. Меньше — ниже задержка, риск треска; больше — устойчивее звук. Адаптация до 40 мс с учётом AudioTrack.",stepReference={AudioPlayoutBudget.MIN_TARGET/48})
+        audioTarget=tuningSlider(experimental,"音频缓冲目标","audio","custom_audio_target",listOf(0)+ManualTuning.audioTargets,
+            format={ "$it ms" },
+            description="音频缓冲区的最小目标。调小——延迟更低，但可能爆音；调大——声音更稳定。会结合 AudioTrack 在最多 40 ms 内自适应。",stepReference={AudioPlayoutBudget.MIN_TARGET/48})
         // Automatic marker follows the selected mode and relevant switches.
         listOf(low,realtime,tvLow,tvBalanced).forEach { control ->
             control.setOnCheckedChangeListener { _,_ -> refreshSummary() }
         }
-        options.addView(button("Сбросить настройки") {
+        options.addView(button("重置设置") {
             if(!canChangeConnection() || fitPermissionStage!=0) {
-                Toast.makeText(this,"Сначала завершите трансляцию",Toast.LENGTH_SHORT).show()
+                Toast.makeText(this,"请先结束投屏",Toast.LENGTH_SHORT).show()
             } else AlertDialog.Builder(this)
-                .setTitle("Сбросить свои параметры?")
-                .setMessage("Все параметры этого меню вернутся к значениям по умолчанию. Общие настройки и способ подключения сохранятся.")
-                .setNegativeButton("Отмена",null)
-                .setPositiveButton("Сбросить") { _,_ ->
+                .setTitle("重置自定义参数？")
+                .setMessage("此菜单中的所有参数都将恢复默认值，通用设置和连接方式会保留。")
+                .setNegativeButton("取消",null)
+                .setPositiveButton("重置") { _,_ ->
                     if(canChangeConnection() && fitPermissionStage==0 && selectedPreset==StreamQualityPreset.entries.size) {
                         customSettings.values.forEach { it.reset() }
                         refreshSummary()
@@ -1061,16 +1061,16 @@ class MainActivity: Activity() {
             minHeight=dp(44);minimumHeight=dp(44)
             setPadding(dp(16),dp(6),dp(16),dp(6))
         },LinearLayout.LayoutParams(-2,dp(44)).apply { gravity=Gravity.CENTER_HORIZONTAL })
-        tvOverlay = toggle(diagnostic, "Показывать показатели на ТВ", "tv_overlay", true)
-        saveReport = toggle(diagnostic, "Сохранять отчёт в Download", "save_report", true)
+        tvOverlay = toggle(diagnostic, "在电视上显示指标", "tv_overlay", true)
+        saveReport = toggle(diagnostic, "将报告保存到 Download", "save_report", true)
         val advice=settingCard()
-        advice.full(label("Для стабильной работы рекомендуется:",15f,Color.WHITE,true))
+        advice.full(label("为了稳定运行，建议：",15f,Color.WHITE,true))
         advice.space(5)
-        advice.full(label("• Отключите Miracast / Беспроводной дисплей на ТВ (Настройки → Приложения → Принудительно остановить, если доступно).\n\n• Перед трансляцией в 60 FPS установите 60 Гц в настройках экрана смартфона.\n\n• Добавьте UDP-RDP в исключения энергосбережения на смартфоне и ТВ, если доступно.",12f,mutedColor))
+        advice.full(label("• 在电视上关闭 Miracast / 无线显示（设置 → 应用 → 强制停止，如可用）。\n\n• 以 60 FPS 投屏前，请在手机屏幕设置中将刷新率设为 60 Hz。\n\n• 如可用，请将 UDP-RDP 加入手机和电视的电池优化白名单。",12f,mutedColor))
         appOptions.full(advice);appOptions.space(12)
-        fitDisplay = toggle(playback, "Подогнать разрешение", "fit_display_resolution_v1", false)
+        fitDisplay = toggle(playback, "适配分辨率", "fit_display_resolution_v1", false)
         fitDisplay.isEnabled=Build.VERSION.SDK_INT>=35
-        playback.full(label("Android 15+ · Требуется Shizuku. После остановки исходное разрешение и DPI восстанавливаются.",12f,mutedColor))
+        playback.full(label("Android 15+ · 需要 Shizuku。停止后会恢复原始分辨率和 DPI。",12f,mutedColor))
         prefs.edit().remove("fit_display_refresh_v1").remove("limit_display_60hz_v1").apply()
         Shizuku.addRequestPermissionResultListener(screenPermissionListener)
         fitDisplay.setOnCheckedChangeListener { _, checked ->
@@ -1085,9 +1085,9 @@ class MainActivity: Activity() {
             background=panelScrim(bottom=true)
             setPadding(dp(18),dp(8),dp(18),dp(16))
         }
-        footer.full(button("О программе") { showAboutDialog() })
+        footer.full(button("关于") { showAboutDialog() })
         footer.space(8)
-        footer.full(button("Проверить обновления",true) { updater.check() })
+        footer.full(button("检查更新",true) { updater.check() })
         // Keep the footer in the same measured column, outside the scroll viewport.
         // No overlay can cover the last setting or consume swipes over it.
         val settingsScroll=appOptions.parent as ElasticScrollView
@@ -1143,10 +1143,10 @@ class MainActivity: Activity() {
             setPadding(dp(12),dp(8),dp(8),dp(8))
         }
         val nameView=label(name,14f,Color.WHITE,true)
-        val detail=label("Доступен",12f,mutedColor)
+        val detail=label("可用",12f,mutedColor)
         val info=stack().apply { full(nameView);space(3);full(detail) }
         row.addView(info,LinearLayout.LayoutParams(0,-2,1f))
-        val connect=button(if(address==UsbTunnel.HOST)"Запустить" else "Старт",true) { deviceAction(address) }.apply {
+        val connect=button(if(address==UsbTunnel.HOST)"启动" else "开始",true) { deviceAction(address) }.apply {
             minWidth=0;minimumWidth=0;setPadding(dp(8),dp(8),dp(8),dp(8))
         }
         row.addView(connect,LinearLayout.LayoutParams(dp(if(address==UsbTunnel.HOST)112 else 82),-2).apply { leftMargin=dp(8) })
@@ -1171,16 +1171,16 @@ class MainActivity: Activity() {
     }
     private fun refreshSummary() {
         val fit=::fitDisplay.isInitialized && fitDisplay.isChecked
-        qualityResolutionLabel?.text=if(fit)"до 1440p" else "Родное"
+        qualityResolutionLabel?.text=if(fit)"最高 1440p" else "原生"
         if (!::customSummary.isInitialized || !::codec.isInitialized || !::resolution.isInitialized ||
             !::fps.isInitialized || !::bitrate.isInitialized || !::transport.isInitialized) return
         val selected=StreamResolution.entries.getOrNull(resolution.selectedItemPosition)
-        val res=if(fit && selected!=null)DisplayFitProfile.fromShortEdge(selected.shortEdge).let { (if(selected.shortEdge==0 || selected.shortEdge==1440)"до " else "")+"${it.width}×${it.height}" } else selected?.label ?: "—"
+        val res=if(fit && selected!=null)DisplayFitProfile.fromShortEdge(selected.shortEdge).let { (if(selected.shortEdge==0 || selected.shortEdge==1440)"最高 " else "")+"${it.width}×${it.height}" } else selected?.label ?: "—"
         val rate = fps.selectedItem?.toString() ?: "—"
-        val coding = codec.selectedItem?.toString()?.substringBefore(" /") ?: "Нет кодека"
-        val network = listOf("Adaptive RTP / RS FEC", "TCP · тест")
+        val coding = codec.selectedItem?.toString()?.substringBefore(" /") ?: "无编码器"
+        val network = listOf("Adaptive RTP / RS FEC", "TCP · 测试")
             .getOrElse(transport.selectedItemPosition) { "—" }
-        customSummary.text = "$res · $rate FPS · $coding\n${bitrate.progress + 2} Мбит/с · $network"
+        customSummary.text = "$res · $rate FPS · $coding\n${bitrate.progress + 2} Mbps · $network"
         tuningBindings.values.forEach { it.refresh() }
     }
     private fun refreshConnection() {
@@ -1217,37 +1217,37 @@ class MainActivity: Activity() {
         found.entries.removeAll { now-it.value.seenAt>availableForMs }
         deviceRows.keys.toList().filter { it !in found && it!=address }.forEach { removeDeviceRow(it) }
         found.forEach { (host,seen) -> ensureDeviceRow(host,seen.tv.name.ifBlank { "UDP-RDP · "+seen.tv.model }) }
-        if(address!=null) ensureDeviceRow(address,prefs.getString("last_tv_name","Телевизор") ?: "Телевизор")
+        if(address!=null) ensureDeviceRow(address,prefs.getString("last_tv_name","电视") ?: "电视")
         val title=when {
-            stopping -> "Остановка…"
-            running&&StreamService.reconnecting -> "Попытка подключения"
-            running&&StreamService.connected -> "Трансляция активна"
+            stopping -> "正在停止…"
+            running&&StreamService.reconnecting -> "正在尝试连接"
+            running&&StreamService.connected -> "投屏中"
             running&&StreamService.startupStatus.isNotBlank() -> StreamService.startupStatus
-            running||pending -> "Подключение…"
-            found.isEmpty() -> "Поиск телевизоров…"
-            isUsb -> "Телевизор найден"
-            else -> "Выберите телевизор"
+            running||pending -> "正在连接…"
+            found.isEmpty() -> "正在搜索电视…"
+            isUsb -> "已找到电视"
+            else -> "请选择电视"
         }
         if(connectionTitle.text.toString()!=title) connectionTitle.text=title
         searchProgress.visibility=if((found.isEmpty()&&!running&&!pending&&!draining)||(running&&!StreamService.connected&&StreamService.startupStatus.isNotBlank())) View.VISIBLE else View.GONE
         val detail=when {
             running&&StreamService.lockedSummary.isNotBlank() -> StreamService.lockedSummary
-            draining -> "Освобождение ресурсов предыдущей трансляции…"
-            running||pending -> "Управление трансляцией"
-            found.isEmpty() && isUsb -> "Подключите USB-кабель, откройте UDP-RDP на телевизоре и подтвердите отладку USB на смартфоне."
-            found.isEmpty() -> "Откройте UDP-RDP на телевизоре в той же сети."
-            isUsb -> "ADB USB подключён. Нажмите «Запустить»."
-            else -> "Доступно устройств: "+found.size
+            draining -> "正在释放上次投屏的资源…"
+            running||pending -> "投屏控制"
+            found.isEmpty() && isUsb -> "请连接 USB 线，在电视上打开 UDP-RDP，并在手机上确认 USB 调试。"
+            found.isEmpty() -> "请在同一网络中的电视上打开 UDP-RDP。"
+            isUsb -> "ADB USB 已连接，请点击「启动」。"
+            else -> "可用设备："+found.size
         }
         if(status.text.toString()!=detail) status.text=detail
         deviceButtons.forEach { (host,button) ->
             val current=address==host
             val caption=when {
                 current&&stopping -> "…"
-                current&&running -> "Стоп"
+                current&&running -> "停止"
                 current&&pending -> "…"
-                host==UsbTunnel.HOST -> "Запустить"
-                else -> "Старт"
+                host==UsbTunnel.HOST -> "启动"
+                else -> "开始"
             }
             if(button.text.toString()!=caption) {
                 button.text=caption;setButtonStyle(button,true,current&&running)
@@ -1258,18 +1258,18 @@ class MainActivity: Activity() {
             if(name!=null&&deviceNames[host]?.text?.toString()!=name)deviceNames[host]?.text=name
             val duplicate=name!=null&&found.values.count { it.tv.name==name }>1
             val secondary=when {
-                current&&stopping -> "Остановка…"
-                current&&running&&StreamService.reconnecting -> "Попытка подключения"
-                current&&running&&StreamService.connected -> "Трансляция активна"
+                current&&stopping -> "正在停止…"
+                current&&running&&StreamService.reconnecting -> "正在尝试连接"
+                current&&running&&StreamService.connected -> "投屏中"
                 current&&running&&StreamService.startupStatus.isNotBlank() -> StreamService.startupStatus
-                current&&(running||pending) -> "Подключение…"
+                current&&(running||pending) -> "正在连接…"
                 duplicate -> host
-                host==UsbTunnel.HOST -> "ADB USB · готов к запуску"
-                else -> "Доступен"
+                host==UsbTunnel.HOST -> "ADB USB · 可启动"
+                else -> "可用"
             }
             if(deviceDetails[host]?.text?.toString()!=secondary)deviceDetails[host]?.text=secondary
         }
-        val notice=if(running) "Параметры качества применятся при следующем запуске." else "Настройки сохраняются автоматически."
+        val notice=if(running) "画质参数将在下次启动时生效。" else "设置会自动保存。"
         if(settingsNotice.text.toString()!=notice)settingsNotice.text=notice
     }
 
@@ -1369,22 +1369,22 @@ class MainActivity: Activity() {
             .putBoolean("save_report",saveReport.isChecked).apply()
     }
     private fun begin(address:String) {
-        if(DisplayPowerController.restoring) { Toast.makeText(this,"Восстановление настроек дисплея…",Toast.LENGTH_SHORT).show();return }
-        if(StreamService.running || StreamService.cleaningUp || captureRequested || pendingUntil > SystemClock.elapsedRealtime()) { Toast.makeText(this,"Сначала завершите текущее подключение",Toast.LENGTH_SHORT).show(); return }
+        if(DisplayPowerController.restoring) { Toast.makeText(this,"正在恢复显示设置…",Toast.LENGTH_SHORT).show();return }
+        if(StreamService.running || StreamService.cleaningUp || captureRequested || pendingUntil > SystemClock.elapsedRealtime()) { Toast.makeText(this,"请先结束当前连接",Toast.LENGTH_SHORT).show(); return }
         val seen=found[address]
         if(seen==null||SystemClock.elapsedRealtime()-seen.seenAt>availableForMs) {
             refreshConnection()
-            Toast.makeText(this,"Телевизор больше недоступен",Toast.LENGTH_SHORT).show();return
+            Toast.makeText(this,"电视已不可用",Toast.LENGTH_SHORT).show();return
         }
-        if(supported.isEmpty()) { Toast.makeText(this,"Аппаратный кодер не найден",Toast.LENGTH_LONG).show();return }
+        if(supported.isEmpty()) { Toast.makeText(this,"未找到硬件编码器",Toast.LENGTH_LONG).show();return }
         if(fitPermissionStage!=0)return
         if(fitDisplay.isChecked && !DisplayPowerController.authorized()) {
             requestStreamPermission();return
         }
-        prefs.edit().putString("last_tv_name",seen.tv.name.ifBlank { "Телевизор" }).apply()
+        prefs.edit().putString("last_tv_name",seen.tv.name.ifBlank { "电视" }).apply()
         val usbConnection=if(isUsb)UsbSenderBridge.advertisedConnectionId() else null
         if(isUsb && (address!=UsbTunnel.HOST || usbConnection==null)) {
-            refreshConnection();Toast.makeText(this,"ADB USB недоступен",Toast.LENGTH_SHORT).show();return
+            refreshConnection();Toast.makeText(this,"ADB USB 不可用",Toast.LENGTH_SHORT).show();return
         }
         if(!isUsb && address==UsbTunnel.HOST)return
         save()
@@ -1415,7 +1415,7 @@ class MainActivity: Activity() {
         captureRequested = false
         if(resultCode!=RESULT_OK || data==null) { if(isUsb)UsbSenderBridge.stream(false);pendingAddress = null; refreshConnection(); return }
         val address=pendingAddress ?: run { if(isUsb)UsbSenderBridge.stream(false);return }
-        if(isUsb && (usbConnection==null || UsbSenderBridge.connectionId()!=usbConnection)) { UsbSenderBridge.stream(false);pendingAddress=null;refreshConnection();Toast.makeText(this,"ADB USB отключён",Toast.LENGTH_LONG).show();return }
+        if(isUsb && (usbConnection==null || UsbSenderBridge.connectionId()!=usbConnection)) { UsbSenderBridge.stream(false);pendingAddress=null;refreshConnection();Toast.makeText(this,"ADB USB 已断开",Toast.LENGTH_LONG).show();return }
         if(supported.isEmpty()) { if(isUsb)UsbSenderBridge.stream(false);pendingAddress=null;refreshConnection();return }
         if(fitDisplay.isChecked && !DisplayPowerController.authorized()) {
             if(isUsb)UsbSenderBridge.stream(false);pendingAddress=null;requestStreamPermission();refreshConnection();return
@@ -1443,6 +1443,6 @@ class MainActivity: Activity() {
             .putExtra("saveReport",saveReport.isChecked).putExtra("fitDisplayResolution",fitDisplay.isChecked)
         pendingUntil = SystemClock.elapsedRealtime() + 15000L
         ambient.setAnimating(false)
-        runCatching { startForegroundService(i) }.onFailure { if(isUsb)UsbSenderBridge.stream(false);pendingUntil=0L;pendingAddress=null;Toast.makeText(this,it.message ?: "Ошибка запуска",Toast.LENGTH_LONG).show() }; refreshConnection()
+        runCatching { startForegroundService(i) }.onFailure { if(isUsb)UsbSenderBridge.stream(false);pendingUntil=0L;pendingAddress=null;Toast.makeText(this,it.message ?: "启动失败",Toast.LENGTH_LONG).show() }; refreshConnection()
     }
 }
