@@ -31,7 +31,7 @@ object Ui {
     fun pressOverlay(a:Activity,radius:Int=16)=StateListDrawable().apply {
         addState(intArrayOf(-android.R.attr.state_enabled),shape(a,Color.TRANSPARENT,radius))
         addState(intArrayOf(android.R.attr.state_pressed),shape(a,0x6047C58C,radius))
-        addState(intArrayOf(android.R.attr.state_focused),shape(a,0x2447C58C,radius,mint))
+        addState(intArrayOf(android.R.attr.state_focused),shape(a,0x2447C58C,radius,mint).apply { setStroke(dp(a,3),mint) })
         addState(intArrayOf(),shape(a,Color.TRANSPARENT,radius))
         setExitFadeDuration(140)
     }
@@ -96,7 +96,7 @@ object Ui {
                 when(keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_UP -> moveFocus(bar,b,-1)
                     KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_DOWN -> moveFocus(bar,b,1)
-                    else -> b.performClick()
+                    else -> if(event.repeatCount==0) b.performClick()
                 }
                 true
             }

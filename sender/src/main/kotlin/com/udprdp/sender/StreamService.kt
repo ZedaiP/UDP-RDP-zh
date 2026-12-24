@@ -1466,6 +1466,9 @@ class StreamService:Service() {
                                     val recovered=decoderReady && !acknowledged && reconnecting
                                     val wasRemoteRecovering=remoteRecovering
                                     if(j.has("rxLinkMbps"))rxLinkMbps=j.optInt("rxLinkMbps",0).coerceIn(0,10000)
+                                    if(!usbSession && !remoteHadPicture && j.optBoolean("pictureReady",false)) {
+                                        DeviceHistory.remember(this@StreamService,host)
+                                    }
                                     remoteHadPicture=remoteHadPicture || j.optBoolean("pictureReady",false)
                                     val established=if(j.has("pictureReady"))remoteHadPicture else firstSourceOutputGeneration==current.generation
                                     remoteRecovering=j.optBoolean("recovering",false) && (established || j.optBoolean("videoStalled",false))

@@ -66,7 +66,7 @@ PATCHES = json.loads(r'''[
   },
   {
     "path": "sender/src/main/kotlin/com/udprdp/sender/StreamService.kt",
-    "a": "setContentTitle(\"UDP-RDP · Активная трансляция\")",
+    "a": "setContentTitle(\"UDP-RDP · 正在投屏\")",
     "b": "setContentTitle(\"UDP-RDP Diagnostics · Прогон\")",
     "count": 1
   },
@@ -78,43 +78,13 @@ PATCHES = json.loads(r'''[
   },
   {
     "path": "receiver/src/main/kotlin/com/udprdp/receiver/MainActivity.kt",
-    "a": "    private lateinit var updater:Updater\n",
-    "b": "",
-    "count": 1
-  },
-  {
-    "path": "receiver/src/main/kotlin/com/udprdp/receiver/MainActivity.kt",
-    "a": "        updater=Updater(this,AppModeNavigation.APK_ASSET)\n",
-    "b": "",
-    "count": 1
-  },
-  {
-    "path": "receiver/src/main/kotlin/com/udprdp/receiver/MainActivity.kt",
-    "a": "        updater.resume()\n",
-    "b": "",
-    "count": 1
-  },
-  {
-    "path": "receiver/src/main/kotlin/com/udprdp/receiver/MainActivity.kt",
-    "a": "        val update=Ui.iconButton(this,com.udprdp.common.R.drawable.ui_refresh,\"Проверить обновления\") { updater.check() }\n        header.addView(update,LinearLayout.LayoutParams(Ui.dp(this,56),Ui.dp(this,52)))\n",
-    "b": "",
-    "count": 1
-  },
-  {
-    "path": "receiver/src/main/kotlin/com/udprdp/receiver/MainActivity.kt",
-    "a": "        update.requestFocus()",
-    "b": "        root.isFocusable=true;root.requestFocus()",
-    "count": 1
-  },
-  {
-    "path": "receiver/src/main/kotlin/com/udprdp/receiver/MainActivity.kt",
     "a": "Ui.text(this,\"UDP-RDP\",27f)",
     "b": "Ui.text(this,\"UDP-RDP Diagnostics\",27f)",
     "count": 1
   },
   {
     "path": "receiver/src/main/kotlin/com/udprdp/receiver/MainActivity.kt",
-    "a": "Ui.text(this,\"Локальная трансляция экрана\",13f)",
+    "a": "Ui.text(this,\"接收端 · 局域网 / USB\",13f)",
     "b": "Ui.text(this,\"Приёмник · автоматическая диагностика\",13f)",
     "count": 1
   },
@@ -174,8 +144,8 @@ PATCHES = json.loads(r'''[
   },
   {
     "path": "sender/src/main/kotlin/com/udprdp/sender/StreamService.kt",
-    "a": "                            lanRoute=LanRoute.find(this,host)\n                                ?: error(\"Wi-Fi: не найден локальный маршрут к телевизору\")\n                            val route=requireNotNull(mediaRoute())\n                            sessionReport?.noteEncoder(\"LAN route: \"+route.interfaceName+\"; local=\"+route.local+\"; target=\"+host+\"; pinned=\"+route.pinned,0)\n                            session=UUID.randomUUID().toString()\n                            val socket=Wire.socket(route=route,peer=host)",
-    "b": "                            lanRoute=if(localLoopback)null else LanRoute.find(this,host)\n                                ?: error(\"Wi-Fi: не найден локальный маршрут к телевизору\")\n                            val route=mediaRoute()\n                            if(localLoopback)sessionReport?.noteEncoder(\"LOOPBACK: same device; UDP/RTP/RS; no physical Wi-Fi; headless sink; combined load; DIAG_FULL: isolated preflight then linked UDP/TCP; NOT_MEASURED: physical USB, radio, panel, exact GPU completion, physical A/V offset\",0)\n                            else sessionReport?.noteEncoder(\"LAN route: \"+requireNotNull(route).interfaceName+\"; local=\"+route.local+\"; target=\"+host+\"; pinned=\"+route.pinned,0)\n                            session=UUID.randomUUID().toString()\n                            val socket=Wire.socket(route=route,peer=host,bindLocal=if(localLoopback)host else null)",
+    "a": "                            lanRoute=LanRoute.find(this,host)\n                                ?: error(\"Wi-Fi: 未找到通往电视的本地路由\")\n                            val route=requireNotNull(mediaRoute())\n                            sessionReport?.noteEncoder(\"LAN route: \"+route.interfaceName+\"; local=\"+route.local+\"; target=\"+host+\"; pinned=\"+route.pinned,0)\n                            session=UUID.randomUUID().toString()\n                            val socket=Wire.socket(route=route,peer=host)",
+    "b": "                            lanRoute=if(localLoopback)null else LanRoute.find(this,host)\n                                ?: error(\"Wi-Fi: 未找到通往电视的本地路由\")\n                            val route=mediaRoute()\n                            if(localLoopback)sessionReport?.noteEncoder(\"LOOPBACK: same device; UDP/RTP/RS; no physical Wi-Fi; headless sink; combined load; DIAG_FULL: isolated preflight then linked UDP/TCP; NOT_MEASURED: physical USB, radio, panel, exact GPU completion, physical A/V offset\",0)\n                            else sessionReport?.noteEncoder(\"LAN route: \"+requireNotNull(route).interfaceName+\"; local=\"+route.local+\"; target=\"+host+\"; pinned=\"+route.pinned,0)\n                            session=UUID.randomUUID().toString()\n                            val socket=Wire.socket(route=route,peer=host,bindLocal=if(localLoopback)host else null)",
     "count": 1
   },
   {

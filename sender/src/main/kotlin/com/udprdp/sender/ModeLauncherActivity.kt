@@ -11,22 +11,17 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import com.udprdp.common.AmbientBackground
-import com.udprdp.common.AppMode
-import com.udprdp.common.AppModeNavigation
-import com.udprdp.common.Ui
+import com.udprdp.common.*
 
-/** Shared first-run screen for touch and Android TV remote control. */
+/** Shared mode chooser for touch and Android TV remote control. */
 class ModeLauncherActivity:Activity() {
     private val ambient=AmbientBackground()
-    private var choosing=false
+    private val lan = LanDialogs(this)
     private var navigating=false
     private fun dp(value:Int)=Ui.dp(this,value)
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
         val mode=AppModeNavigation.current(this)
-        if(mode!=null){AppModeNavigation.open(this,mode);return}
-        choosing=true
         val root=FrameLayout(this).apply { background=ambient }
         val scroll=ScrollView(this).apply {
             isFillViewport=true;isVerticalScrollBarEnabled=false
@@ -42,6 +37,7 @@ class ModeLauncherActivity:Activity() {
             gravity=Gravity.CENTER;setTextColor(color)
             if(bold)typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
         }
+        page.addView(TvUi.signature(this),LinearLayout.LayoutParams(-2,-2).apply { gravity=Gravity.CENTER_HORIZONTAL })
         page.addView(heading("UDP-RDP",28f,Color.WHITE,true))
         page.addView(heading("选择工作模式",20f,Ui.mint,true))
         page.addView(heading("您想如何使用这台设备？",13f,Ui.muted))
@@ -50,12 +46,19 @@ class ModeLauncherActivity:Activity() {
         val receive=modeCard(AppMode.RECEIVE,R.drawable.mode_receive,
             "观看另一台设备的投屏")
         for(card in listOf(send,receive))page.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
-        page.addView(heading("投屏结束后可在设置中更改模式。",12f,Ui.muted),
+        page.addView(TvUi.button(this,"网络诊断") {
+            lan.show { "选择模式后开启发现服务 · 可测试远端接收设备" }
+        }, LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
+        page.addView(heading("进入发送或接收后，按返回键可重新选择。",12f,Ui.muted),
             LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
         scroll.addView(center,FrameLayout.LayoutParams(-1,-2))
         root.addView(scroll,FrameLayout.LayoutParams(-1,-1))
         setContentView(root)
-        send.requestFocus()
+        val initial = if(mode == AppMode.RECEIVE) receive else send
+        TvUi.focus(initial)
+    }
+    override fun dispatchKeyEvent(event:android.view.KeyEvent):Boolean {
+        return TvUi.navigate(findViewById(android.R.id.content),event) || super.dispatchKeyEvent(event)
     }
     private fun modeCard(mode:AppMode,icon:Int,description:String)=LinearLayout(this).apply {
         orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
@@ -86,13 +89,16 @@ class ModeLauncherActivity:Activity() {
         }
         addView(arrow,LinearLayout.LayoutParams(dp(24),dp(24)))
         setOnClickListener {
-            if(!navigating){
+            if (mode == AppMode.RECEIVE && (StreamService.running || StreamService.cleaningUp)) {
+                android.widget.Toast.makeText(this@ModeLauncherActivity,"请先在发送端停止投屏",android.widget.Toast.LENGTH_SHORT).show()
+            } else if(!navigating){
                 navigating=true
                 AppModeNavigation.open(this@ModeLauncherActivity,mode)
                 navigating=false
             }
         }
     }
-    override fun onResume(){super.onResume();ambient.setAnimating(choosing && ValueAnimator.areAnimatorsEnabled())}
+    override fun onResume(){super.onResume();ambient.setAnimating(ValueAnimator.areAnimatorsEnabled())}
+    override fun onDestroy(){lan.close();super.onDestroy()}
     override fun onPause(){ambient.setAnimating(false);super.onPause()}
 }

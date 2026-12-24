@@ -43,7 +43,6 @@ class MainActivity: Activity() {
     private val connectionMotion = AccordionMotion()
     private var discoveryStarted=false
     private var lanBrowse=false
-    private lateinit var updater: Updater
     private var aboutDialog: Dialog? = null
     private lateinit var codec: Spinner
     private lateinit var transport: Spinner
@@ -93,18 +92,22 @@ class MainActivity: Activity() {
     private var foregroundPage=false
     private lateinit var screen: LinearLayout
     private lateinit var home: FrameLayout
-    private lateinit var presetStack: LinearLayout
     private lateinit var customBody: LinearLayout
     private lateinit var customSummary: TextView
     private var selectedPreset = -1
-    private val presetCards=mutableListOf<LinearLayout>()
-    private val presetHeads=mutableListOf<TextView>()
-    private val presetBodies=mutableListOf<LinearLayout>()
-    private val presetArrows=mutableListOf<TextView>()
-    private val presetMotion=AccordionMotion()
-    private data class Section(val body:LinearLayout,val arrow:ImageView,var open:Boolean=false)
-    private val sections=mutableMapOf<LinearLayout,MutableList<Section>>()
-    private val sectionMotions=mutableMapOf<LinearLayout,AccordionMotion>()
+    private val customSections = mutableSetOf<LinearLayout>()
+    private val lan = LanDialogs(this)
+    private val panels = mutableSetOf<Dialog>()
+    private var lastHomeFocus: View? = null
+    private lateinit var startTile: Button
+    private lateinit var selectTile: Button
+    private lateinit var manualTile: Button
+    private lateinit var localInfo: TextView
+    private lateinit var deviceHint: TextView
+    private lateinit var presetTile: Button
+    private var devicePanel: Dialog? = null
+    private var selectedAddress: String? = null
+    private var nextIpCheck = 0L
     private lateinit var appOptions:LinearLayout
     private lateinit var appSettings: FrameLayout
     private lateinit var tvLow: Switch
@@ -122,7 +125,6 @@ class MainActivity: Activity() {
     private lateinit var tvOverlay: Switch
     private lateinit var saveReport: Switch
     private lateinit var fitDisplay: Switch
-    private var qualityResolutionLabel:TextView?=null
     private var changingFitDisplay=false
     // 0 = idle; 1 = geometry permission; 2 = stream permission.
     private var fitPermissionStage=0
@@ -221,21 +223,6 @@ class MainActivity: Activity() {
     private fun LinearLayout.full(view: View) {
         addView(view, LinearLayout.LayoutParams(-1, -2))
     }
-    private fun card(parent: LinearLayout, title: String, description: String? = null): LinearLayout {
-        val body = stack().apply {
-            background = shape(panelColor, 20, borderColor)
-            setPadding(dp(16), dp(15), dp(16), dp(16))
-            full(label(title, 17f, Color.WHITE, true))
-            if (description != null) {
-                space(4)
-                full(label(description, 13f, mutedColor))
-            }
-            space(12)
-        }
-        parent.full(body)
-        parent.space(12)
-        return body
-    }
     private fun button(value: String, primary: Boolean = false, callback: () -> Unit) =
         Button(this).apply {
             text = value
@@ -295,28 +282,32 @@ class MainActivity: Activity() {
         root.full(item);root.space(8)
         return item
     }
-    private fun addPreset(title:String,description:String,kind:String,index:Int):LinearLayout {
-        val outer=stack().apply { background=shape(panelColor,20,borderColor);setPadding(dp(14),dp(5),dp(14),dp(8)) }
-        val header=line().apply { minimumHeight=dp(52) }
-        val name=label(title,17f,Color.WHITE,true)
-        val arrow=label("⌄",22f,mutedColor).apply { gravity=Gravity.CENTER;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        header.addView(name,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(arrow,LinearLayout.LayoutParams(dp(32),dp(44)))
-        outer.full(header)
-        val body=AccordionPanel(this).apply { visibility=View.GONE }
-        divider(body);art(body,kind);body.space(6)
-        body.full(label(description,13f,mutedColor))
-        body.space(10)
-        outer.full(body)
-        presetCards.add(outer);presetHeads.add(name);presetBodies.add(body);presetArrows.add(arrow)
-        clickableCard(outer,20) { choosePreset(index,header) }
-        presetStack.full(outer);presetStack.space(8)
-        return body
+    private fun panel(title:String, body:LinearLayout, initial:View?=null):Dialog {
+        lateinit var dialog:Dialog
+        dialog=TvUi.panel(this,title,body,initial) {
+            panels.remove(dialog)
+            if(!isDestroyed) { save();refreshSummary() }
+        }
+        panels.add(dialog)
+        return dialog
     }
-    private fun choosePreset(index:Int,anchor:View) {
+    private fun showPresets() {
+        val body=stack()
+        lateinit var dialog:Dialog
+        val choices=(StreamQualityPreset.entries.map {
+            val resolution=if(it.resolution==StreamResolution.NATIVE)"原生" else it.resolution.label
+            "${it.label}   ·   $resolution   /   ${it.fps} FPS   /   ${it.mbps} Mbps"
+        } + "自定义   ·   编码、画质与播放").mapIndexed { index,title ->
+            TvUi.button(this,title,index==selectedPreset) {
+                dialog.dismiss()
+                choosePreset(index)
+                if(index==StreamQualityPreset.entries.size)panel("自定义画质",customBody)
+            }.also { body.full(it);body.space(8) }
+        }
+        dialog=panel("画质预设",body,choices.getOrNull(selectedPreset))
+    }
+    private fun choosePreset(index:Int) {
         if(selectedPreset==index)return
-        sectionMotions[customBody]?.finish()
-        if(index==StreamQualityPreset.entries.size)closeSections(customBody)
         if(selectedPreset==StreamQualityPreset.entries.size)rememberCustom()
         selectedPreset=index
         if(index in StreamQualityPreset.entries.indices)applyPreset(StreamQualityPreset.entries[index])
@@ -326,22 +317,11 @@ class MainActivity: Activity() {
             bitrate.progress=prefs.getInt("custom_mbps",bitrate.progress+2).coerceIn(2,50)-2
         }
         refreshSummary()
-        renderPresets(anchor)
         save()
     }
     private fun rememberCustom() {
         prefs.edit().putInt("custom_resolution",resolution.selectedItemPosition)
             .putInt("custom_fps",fps.selectedItemPosition).putInt("custom_mbps",bitrate.progress+2).apply()
-    }
-    private fun renderPresets(anchor:View?=null) {
-        presetBodies.forEachIndexed { index,_ ->
-            val selected=index==selectedPreset
-            presetCards[index].background=shape(panelColor,20,if(selected)accentColor else borderColor)
-            presetHeads[index].setTextColor(if(selected)brightAccent else Color.WHITE)
-            presetArrows[index].rotation=if(selected)180f else 0f
-            // Keep selection visual and local: ViewGroup.setSelected propagates to descendants.
-        }
-        presetMotion.show(presetBodies,presetBodies.getOrNull(selectedPreset),anchor)
     }
     private fun setupConnectionMethods(parent:LinearLayout) {
         connectionMode=prefs.getInt("connection_method_v2",if(prefs.getInt("connection_method_v1",0)==2)1 else 0).coerceIn(0,1)
@@ -386,7 +366,7 @@ class MainActivity: Activity() {
         connectionMotion.show(connectionBodies,connectionBodies.getOrNull(connectionMode),anchor)
     }
     private fun chooseConnection(index:Int,anchor:View?=null) {
-        sectionMotions[appOptions]?.finish()
+        selectedAddress=null
         if(isUsb && index!=1 && !StreamService.running && !StreamService.cleaningUp) {
             UsbSenderBridge.stream(false);usbLaunchConnection=null
             if(pendingAddress==UsbTunnel.HOST)pendingAddress=null
@@ -397,63 +377,22 @@ class MainActivity: Activity() {
         renderConnectionMethods(anchor)
         refreshSummary();syncDiscovery();refreshConnection()
     }
-    private fun section(parent: LinearLayout, title: String, description: String): LinearLayout {
-        val outer = stack().apply {
-            background = shape(panelColor,20,borderColor)
-            setPadding(dp(16),dp(8),dp(16),dp(10))
+    private fun section(parent:LinearLayout,title:String,description:String):LinearLayout {
+        val body=stack()
+        if(parent===customBody)customSections.add(body)
+        val row=settingCard()
+        row.full(label(title,17f,Color.WHITE,true))
+        row.space(4)
+        row.full(label(description,13f,mutedColor))
+        clickableCard(row,16) {
+            if(body.parent==null)panel(title,body)
         }
-        val heading = line()
-        val words = stack().apply {
-            full(label(title,17f,Color.WHITE,true))
-            space(3);full(label(description,12f,mutedColor))
-        }
-        heading.addView(words,LinearLayout.LayoutParams(0,-2,1f))
-        val body = AccordionPanel(this).apply { visibility=View.GONE }
-        val arrow=ImageView(this).apply {
-            setImageResource(com.udprdp.common.R.drawable.ui_chevron)
-            setColorFilter(Color.WHITE)
-            scaleType=ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(12),dp(12),dp(12),dp(12))
-            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        heading.addView(arrow,LinearLayout.LayoutParams(dp(48),dp(48)))
-        val entry=Section(body,arrow)
-        if(Build.VERSION.SDK_INT>=30)outer.stateDescription="折叠"
-        sections.getOrPut(parent){mutableListOf()}.add(entry)
-        clickableCard(outer,20) { toggleSection(parent,entry,heading) }
-        outer.full(heading)
-        body.space(10)
-        outer.full(body)
-        parent.full(outer);parent.space(12)
+        parent.full(row)
+        parent.space(10)
         return body
     }
-    private fun setSectionArrow(entry:Section,open:Boolean,animate:Boolean) {
-        val rotation=if(open)180f else 0f
-        entry.arrow.animate().cancel()
-        if(animate && ValueAnimator.areAnimatorsEnabled() && entry.arrow.rotation!=rotation)
-            entry.arrow.animate().rotation(rotation).setDuration(220L).start()
-        else entry.arrow.rotation=rotation
-        // Accordion state is independent of Android's inherited selected state.
-        entry.open=open
-        if(Build.VERSION.SDK_INT>=30)(entry.body.parent as? View)?.stateDescription=if(open)"展开" else "折叠"
-    }
-    private fun toggleSection(parent:LinearLayout,entry:Section,anchor:View) {
-        // Finish a preset expansion before changing its nested content height.
-        presetMotion.finish();connectionMotion.finish()
-        val group=sections[parent] ?: return
-        val motion=sectionMotions.getOrPut(parent){AccordionMotion()}
-        val next=if(entry.open)null else entry.body
-        group.forEach { setSectionArrow(it,it.body===next,true) }
-        motion.show(group.map{it.body},next,anchor)
-    }
-    private fun closeSections(parent:LinearLayout) {
-        val group=sections[parent] ?: return
-        group.forEach { setSectionArrow(it,false,false) }
-        sectionMotions[parent]?.finish()
-        group.forEach { it.body.visibility=View.GONE }
-    }
     private fun registerCustomSetting(root:LinearLayout,control:View,setting:CustomSetting) {
-        if(::customBody.isInitialized && sections[customBody]?.any { it.body===root }==true)
+        if(root in customSections)
             customSettings[control]=setting
     }
     private fun effective(control:View,value:Int):Int =
@@ -591,7 +530,13 @@ class MainActivity: Activity() {
         adjustments.addView(plus,LinearLayout.LayoutParams(dp(44),dp(44)))
         card.full(adjustments)
         card.space(8);card.full(label(description,12f,mutedColor))
-        card.foreground=pressOverlay(16);mirrorControlPress(card,control)
+        card.full(label("左右调节   ·   确认键重置",12f,brightAccent))
+        listOf(reset,minus,control,plus).forEach { it.isFocusable=false }
+        clickableCard(card,16) { if(!card.isInTouchMode)setting.reset() }
+        TvUi.adjustable(card) { delta ->
+            if(control.isEnabled) setValue(ManualTuning.stepValue(numericValues,requested,stepReference(),delta))
+        }
+        mirrorControlPress(card,control)
         root.full(card);root.space(8)
         val refresh:()->Unit={
             refreshValue()
@@ -612,29 +557,34 @@ class MainActivity: Activity() {
     private fun spinner(root: LinearLayout, title: String, values: List<String>, id: String, default: Int = 0): Spinner {
         val meta=settingInfo(id)
         val item=option(root,title,meta.first,meta.second)
-        val field = Spinner(this).apply spinnerField@{
-            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_item, values) {
-                override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup):View =
-                    label(getItem(position).orEmpty(),15f).apply {
-                        gravity=Gravity.CENTER_VERTICAL;minHeight=dp(48)
-                    }
-                override fun getDropDownView(position:Int,convertView:View?,parent:android.view.ViewGroup):View =
-                    label(getItem(position).orEmpty(),15f,if(position==this@spinnerField.selectedItemPosition) accentColor else Color.WHITE).apply {
-                        gravity=Gravity.CENTER_VERTICAL;minHeight=dp(52)
-                        setPadding(dp(16),dp(9),dp(16),dp(9))
-                        background=Ui.itemBackground(this@MainActivity,position==this@spinnerField.selectedItemPosition)
-                    }
+        val field = Spinner(this, Spinner.MODE_DIALOG).apply {
+            adapter=ArrayAdapter<String>(this@MainActivity,android.R.layout.simple_spinner_item,values)
+            if(values.isNotEmpty())setSelection(prefs.getInt(id,default).coerceIn(0,values.lastIndex))
+            minimumHeight=dp(48)
+            isFocusable=false
+            contentDescription=title
+            prompt=title
+        }
+        // Touch and D-pad use the same list. The Spinner retains the persisted index.
+        fun select() {
+            if(!field.isEnabled || values.isEmpty())return
+            val body=stack()
+            lateinit var dialog:Dialog
+            val buttons=values.mapIndexed { index,name ->
+                TvUi.button(this,name,index==field.selectedItemPosition) {
+                    field.setSelection(index)
+                    refreshSummary()
+                    dialog.dismiss()
+                }.also { body.full(it);body.space(6) }
             }
-            backgroundTintList=ColorStateList.valueOf(mutedColor)
-            setPopupBackgroundDrawable(shape(Ui.panel,16,borderColor))
-            setPadding(dp(10),0,dp(8),0)
-            if (values.isNotEmpty()) setSelection(prefs.getInt(id, default).coerceIn(0, values.lastIndex))
-            minimumHeight = dp(48)
-            contentDescription = title
+            dialog=panel(title,body,buttons.getOrNull(field.selectedItemPosition))
+        }
+        field.setOnTouchListener { _,e ->
+            if(e.actionMasked==MotionEvent.ACTION_UP)select()
+            true
         }
         item.full(field)
-        clickableCard(item,16) { if(field.isEnabled)field.performClick() }
-        mirrorControlPress(item,field)
+        clickableCard(item,16) { select() }
         field.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 refreshSummary()
@@ -673,6 +623,7 @@ class MainActivity: Activity() {
         if(manualMode)control.setOnCheckedChangeListener { _,checked ->
             prefs.edit().putInt(id,if(checked)ManualTuning.AUTO else ManualTuning.OFF).apply()
         }
+        control.isFocusable=false
         row.addView(control,LinearLayout.LayoutParams(-2,-2).apply { leftMargin=dp(8) })
         clickableCard(item,16) { if(control.isEnabled)control.performClick() }
         mirrorControlPress(item,control)
@@ -744,7 +695,7 @@ class MainActivity: Activity() {
         setColors(intArrayOf(Color.argb(144,8,11,10),Color.argb(128,8,11,10),Color.argb(96,8,11,10),Color.argb(0,8,11,10)),
             floatArrayOf(0f,0.42f,0.74f,1f))
     }
-    private fun header(parent:FrameLayout,body:LinearLayout,title:String,subtitle:String,buttonText:String,callback:()->Unit) {
+    private fun header(body:LinearLayout,title:String,subtitle:String,back:(()->Unit)?=null) {
         val scroll=body.parent as ElasticScrollView
         // One translucent scrim covers status icons, title and the fading lower edge.
         val overlay=stack().apply { background=panelScrim() }
@@ -752,9 +703,8 @@ class MainActivity: Activity() {
             setPadding(dp(18),statusInset+dp(12),dp(18),dp(12))
         }
         headerBars.add(bar)
-        fun headerButton(icon:Int,description:String)=Ui.iconButton(this,icon,description,callback)
-        if(buttonText!="⚙") {
-            bar.addView(headerButton(com.udprdp.common.R.drawable.ui_back,"返回"),
+        if(back!=null) {
+            bar.addView(Ui.iconButton(this,com.udprdp.common.R.drawable.ui_back,"返回",back),
                 LinearLayout.LayoutParams(dp(48),dp(48)).apply { rightMargin=dp(12) })
         }
         val titles=stack().apply {
@@ -762,17 +712,9 @@ class MainActivity: Activity() {
             if(subtitle.isNotBlank()) { space(3);full(label(subtitle,12f,mutedColor)) }
         }
         bar.addView(titles,LinearLayout.LayoutParams(0,-2,1f))
-        if(buttonText=="⚙")bar.addView(
-            headerButton(com.udprdp.common.R.drawable.ui_settings,"设置"),
-            LinearLayout.LayoutParams(dp(48),dp(48)))
+        bar.addView(TvUi.signature(this),LinearLayout.LayoutParams(-2,-2))
         overlay.full(bar)
-        overlay.space(24)
-        parent.addView(overlay,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
-        // Measure the actual header (including font scaling), never hide the first card.
-        overlay.addOnLayoutChangeListener { _,_,top,_,bottom,_,_,_,_ ->
-            val inset=bottom-top
-            if(scroll.paddingTop!=inset)scroll.setPadding(0,inset,0,scroll.paddingBottom)
-        }
+        (scroll.parent as LinearLayout).addView(overlay,0,LinearLayout.LayoutParams(-1,-2))
     }
 
     private fun showAboutDialog() {
@@ -794,7 +736,7 @@ class MainActivity: Activity() {
             space(12)
             full(label("版本 " + Ui.version(this@MainActivity),14f,mutedColor))
             space(12)
-            full(label("由 josywtf 开发",15f,Color.WHITE,true))
+            full(label("原作 josywtf   ·   电视适配 Zedai",15f,Color.WHITE,true))
             space(14)
             full(line().apply {
                 addView(button("4PDA") { openLink("https://4pda.to/forum/index.php?showuser=11268484") },
@@ -815,6 +757,7 @@ class MainActivity: Activity() {
             setPadding(dp(24),dp(24),dp(24),dp(24))
             addView(content,FrameLayout.LayoutParams(-1,-2))
         }
+        dialog.setOnKeyListener { _,_,event -> TvUi.navigate(content,event) }
         dialog.setContentView(scroll)
         dialog.setCanceledOnTouchOutside(true)
         dialog.setOnDismissListener { if(aboutDialog===dialog)aboutDialog=null }
@@ -832,7 +775,6 @@ class MainActivity: Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        updater = Updater(this, AppModeNavigation.APK_ASSET)
         migrateQualitySettings()
         // Old 90/120 FPS selection indices map to 60 FPS, including saved Custom.
         prefs.edit().putInt("fps",StreamQualityPreset.normalizeFpsIndex(prefs.getInt("fps",1)))
@@ -857,7 +799,7 @@ class MainActivity: Activity() {
             orientation=LinearLayout.VERTICAL
             gravity=Gravity.CENTER_HORIZONTAL
             background=ambient
-            isFocusableInTouchMode = true
+            isFocusable = false
         }
         // Edge-to-edge: the same background and scrim are visible behind the status bar.
         @Suppress("DEPRECATION")
@@ -898,37 +840,50 @@ class MainActivity: Activity() {
         screen.addView(appSettings, LinearLayout.LayoutParams(-1, -1))
 
         val main = scrolling(home)
-        header(home,main,"UDP-RDP","本地屏幕投屏","⚙") { showPage(2) }
-        val connection = card(main, "连接")
-        connectionTitle = label("正在搜索电视…",16f,accentColor,true)
+        header(main,"UDP-RDP","发送端")
+        localInfo=label("",13f,mutedColor)
+        main.full(localInfo)
+        main.space(8)
+        val connection=settingCard()
+        connectionTitle=label("搜索接收端…",17f,brightAccent,true)
         val stateRow=line()
         searchProgress=ProgressBar(this).apply { isIndeterminate=true;indeterminateTintList=ColorStateList.valueOf(accentColor) }
         stateRow.addView(searchProgress,LinearLayout.LayoutParams(dp(22),dp(22)).apply { rightMargin=dp(10) })
         stateRow.addView(connectionTitle,LinearLayout.LayoutParams(0,-2,1f))
         connection.full(stateRow);connection.space(5)
-        status=label("请在同一网络中的电视上打开 UDP-RDP。",13f,mutedColor)
+        status=label("",13f,mutedColor)
         connection.full(status)
+        main.full(connection);main.space(12)
         devices=stack()
-        connection.full(devices)
-        main.full(label("预设",19f,Color.WHITE,true))
-        main.space(10)
-        presetStack=stack()
-        main.full(presetStack)
-        val descriptions=listOf("画面流负载更低——适合节奏快的游戏。", "画面清晰，帧率高。", "细节最丰富：原生分辨率，适配分辨率时最高 2560×1440。")
-        val kinds=listOf("speed","balance","quality")
-        StreamQualityPreset.entries.forEachIndexed { index,preset ->
-            val detail=addPreset(preset.label,descriptions[index],kinds[index],index)
-            val values=line()
-            listOf(if(preset.resolution==StreamResolution.NATIVE)"原生" else preset.resolution.label,preset.fps.toString()+" FPS",preset.mbps.toString()+" Mbps").forEachIndexed { i,value ->
-                val chip=label(value,13f,Color.WHITE,true).apply {
-                    gravity=Gravity.CENTER; background=shape(fieldColor,12);setPadding(dp(5),dp(10),dp(5),dp(10))
-                }
-                if(preset==StreamQualityPreset.QUALITY && i==0)qualityResolutionLabel=chip
-                values.addView(chip,LinearLayout.LayoutParams(0,-2,1f).apply { if(i>0)leftMargin=dp(6) })
+        deviceHint=label("搜索接收端…",14f,mutedColor)
+        devices.full(deviceHint)
+        startTile=TvUi.button(this,"开始投屏",true) {
+            if(StreamService.running)confirmStop()
+            else if(canChangeConnection()) {
+                val address=target()
+                if(address==null)chooseDevice() else deviceAction(address)
             }
-            detail.full(values);detail.space(6)
         }
-        customBody=addPreset("自定义","手动调整画质、编码器和播放。","custom",StreamQualityPreset.entries.size)
+        selectTile=TvUi.button(this,"选择设备") { chooseDevice() }
+        manualTile=TvUi.button(this,"手动连接") {
+            if(isUsb)chooseConnection(0)
+            lan.manual { ip ->
+                if(canChangeConnection() && !isUsb && discoveryStarted) {
+                    selectedAddress=ip
+                    begin(ip,manual=true)
+                }
+            }
+        }
+        val settings=TvUi.button(this,"投屏设置") { showPage(2) }
+        val diagnosticTile=TvUi.button(this,"网络诊断") {
+            lan.show {
+                (discovery?.status() ?: if(isUsb)"USB 模式 · 局域网发现已暂停" else "发现服务已暂停")+
+                    "\n控制 50003 · 由接收端监听"
+            }
+        }
+        val switch=TvUi.button(this,"切换模式") { leaveHome() }
+        main.full(TvUi.grid(this,listOf(startTile,selectTile,manualTile,settings,diagnosticTile,switch)))
+        customBody=stack()
         customSummary=label("",13f,brightAccent,true)
         customBody.full(customSummary);customBody.space(8)
         val options=customBody
@@ -961,30 +916,10 @@ class MainActivity: Activity() {
                 .remove("audio").remove("tv_mute").apply()
         }
         appOptions = scrolling(appSettings)
-        header(appSettings,appOptions,"设置","","返回") { showPage(0) }
-        // A single compact, focusable settings row; no nested button or extra scroll target.
-        val roleCard=line().apply {
-            background=shape(panelColor,20,borderColor)
-            setPadding(dp(16),dp(8),dp(16),dp(10))
-            addView(stack().apply {
-                full(label("工作模式",17f,Color.WHITE,true))
-                space(3);full(label("发送端 · 切换模式",12f,mutedColor))
-            },LinearLayout.LayoutParams(0,-2,1f))
-            addView(ImageView(this@MainActivity).apply {
-                setImageResource(com.udprdp.common.R.drawable.ui_chevron)
-                setColorFilter(Color.WHITE);rotation=-90f
-                scaleType=ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dp(12),dp(12),dp(12),dp(12))
-                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            },LinearLayout.LayoutParams(dp(48),dp(48)))
-        }
-        clickableCard(roleCard,20) {
-            AppModeNavigation.confirmSwitch(this,AppMode.RECEIVE,
-                canSwitch={canChangeConnection() && fitPermissionStage==0},
-                beforeSwitch={discoveryStarted=false;syncDiscovery();save()})
-        }
-        appOptions.full(roleCard);appOptions.space(12)
-        setupConnectionMethods(section(appOptions,"连接方式","局域网、直连或 USB"))
+        header(appOptions,"设置","") { showPage(0) }
+        presetTile=TvUi.button(this,"画质预设") { showPresets() }
+        appOptions.full(presetTile);appOptions.space(10)
+        setupConnectionMethods(section(appOptions,"连接方式","Wi-Fi 局域网或 ADB USB"))
         val playback=section(appOptions,"投屏","手机声音与屏幕")
         transmitAudio=toggle(playback,"传输声音","transmit_audio",true)
         transmitAudio.setOnCheckedChangeListener { _, checked ->
@@ -1045,7 +980,7 @@ class MainActivity: Activity() {
         options.addView(button("重置设置") {
             if(!canChangeConnection() || fitPermissionStage!=0) {
                 Toast.makeText(this,"请先结束投屏",Toast.LENGTH_SHORT).show()
-            } else AlertDialog.Builder(this)
+            } else Ui.showDialog(this,AlertDialog.Builder(this)
                 .setTitle("重置自定义参数？")
                 .setMessage("此菜单中的所有参数都将恢复默认值，通用设置和连接方式会保留。")
                 .setNegativeButton("取消",null)
@@ -1055,7 +990,7 @@ class MainActivity: Activity() {
                         refreshSummary()
                         save()
                     }
-                }.show()
+                }.create())
         }.apply {
             textSize=12f
             minHeight=dp(44);minimumHeight=dp(44)
@@ -1067,7 +1002,7 @@ class MainActivity: Activity() {
         advice.full(label("为了稳定运行，建议：",15f,Color.WHITE,true))
         advice.space(5)
         advice.full(label("• 在电视上关闭 Miracast / 无线显示（设置 → 应用 → 强制停止，如可用）。\n\n• 以 60 FPS 投屏前，请在手机屏幕设置中将刷新率设为 60 Hz。\n\n• 如可用，请将 UDP-RDP 加入手机和电视的电池优化白名单。",12f,mutedColor))
-        appOptions.full(advice);appOptions.space(12)
+        appOptions.full(button("使用建议") { panel("使用建议",advice) });appOptions.space(12)
         fitDisplay = toggle(playback, "适配分辨率", "fit_display_resolution_v1", false)
         fitDisplay.isEnabled=Build.VERSION.SDK_INT>=35
         playback.full(label("Android 15+ · 需要 Shizuku。停止后会恢复原始分辨率和 DPI。",12f,mutedColor))
@@ -1086,8 +1021,6 @@ class MainActivity: Activity() {
             setPadding(dp(18),dp(8),dp(18),dp(16))
         }
         footer.full(button("关于") { showAboutDialog() })
-        footer.space(8)
-        footer.full(button("检查更新",true) { updater.check() })
         // Keep the footer in the same measured column, outside the scroll viewport.
         // No overlay can cover the last setting or consume swipes over it.
         val settingsScroll=appOptions.parent as ElasticScrollView
@@ -1095,10 +1028,9 @@ class MainActivity: Activity() {
 
         val matching=selectedProfile()
         selectedPreset=if(prefs.getBoolean("custom_preset_selected",false) || matching<0)StreamQualityPreset.entries.size else matching
-        renderPresets()
         setContentView(screen)
         screen.requestApplyInsets()
-        screen.requestFocus()
+        TvUi.focus(startTile)
         pendingAddress=savedInstanceState?.getString("pendingAddress")
         captureRequested=savedInstanceState?.getBoolean("captureRequested") ?: false
         usbLaunchConnection=savedInstanceState?.getString("usbLaunchConnection").takeIf { captureRequested && isUsb && pendingAddress==UsbTunnel.HOST }
@@ -1113,20 +1045,25 @@ class MainActivity: Activity() {
 
     private fun showPage(next: Int) {
         if(next==page)return
-        presetMotion.finish();connectionMotion.finish()
-        sectionMotions.values.forEach { it.finish() }
+        connectionMotion.finish()
+        if(page==0)lastHomeFocus=screen.findFocus()
         if (page != 0) save()
         home.animate().cancel();appSettings.animate().cancel()
         home.alpha=1f;home.translationX=0f
         appSettings.alpha=1f;appSettings.translationX=0f
         if(next==2) {
-            closeSections(appOptions)
             (appOptions.parent as? ScrollView)?.scrollTo(0,0)
         }
         page = next
         home.visibility = if (next == 0) View.VISIBLE else View.GONE
         appSettings.visibility = if (next == 2) View.VISIBLE else View.GONE
         val entering=if(next==0)home else appSettings
+        entering.post {
+            if(entering.isShown) {
+                val initial=if(next==0)lastHomeFocus?.takeIf { it.isShown && it.isEnabled } ?: startTile else presetTile
+                TvUi.focus(initial)
+            }
+        }
         if(ValueAnimator.areAnimatorsEnabled()) {
             entering.alpha=0f
             entering.translationX=dp(if(next==2)24 else -24).toFloat()
@@ -1146,7 +1083,12 @@ class MainActivity: Activity() {
         val detail=label("可用",12f,mutedColor)
         val info=stack().apply { full(nameView);space(3);full(detail) }
         row.addView(info,LinearLayout.LayoutParams(0,-2,1f))
-        val connect=button(if(address==UsbTunnel.HOST)"启动" else "开始",true) { deviceAction(address) }.apply {
+        val connect=button("选择",true) {
+            selectedAddress=address
+            devicePanel?.dismiss()
+            refreshConnection()
+            TvUi.focus(startTile)
+        }.apply {
             minWidth=0;minimumWidth=0;setPadding(dp(8),dp(8),dp(8),dp(8))
         }
         row.addView(connect,LinearLayout.LayoutParams(dp(if(address==UsbTunnel.HOST)112 else 82),-2).apply { leftMargin=dp(8) })
@@ -1155,7 +1097,9 @@ class MainActivity: Activity() {
         devices.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
     }
     private fun removeDeviceRow(address:String) {
+        val focused=deviceButtons[address]?.isFocused==true
         deviceRows.remove(address)?.let { devices.removeView(it) }
+        if(focused)deviceButtons.values.firstOrNull { it.isAttachedToWindow && it.isEnabled }?.requestFocus()
         deviceButtons.remove(address);deviceNames.remove(address);deviceDetails.remove(address)
     }
     private fun deviceAction(address: String) {
@@ -1171,7 +1115,10 @@ class MainActivity: Activity() {
     }
     private fun refreshSummary() {
         val fit=::fitDisplay.isInitialized && fitDisplay.isChecked
-        qualityResolutionLabel?.text=if(fit)"最高 1440p" else "原生"
+        if(::presetTile.isInitialized) {
+            val name=StreamQualityPreset.entries.getOrNull(selectedPreset)?.label ?: "自定义"
+            presetTile.text="画质预设   ·   $name"
+        }
         if (!::customSummary.isInitialized || !::codec.isInitialized || !::resolution.isInitialized ||
             !::fps.isInitialized || !::bitrate.isInitialized || !::transport.isInitialized) return
         val selected=StreamResolution.entries.getOrNull(resolution.selectedItemPosition)
@@ -1229,11 +1176,30 @@ class MainActivity: Activity() {
             else -> "请选择电视"
         }
         if(connectionTitle.text.toString()!=title) connectionTitle.text=title
+        if(now>=nextIpCheck) {
+            nextIpCheck=now+2000L
+            localInfo.text=if(isUsb)"ADB USB" else "本机 IP   "+(LanRoute.find(this)?.local?.hostAddress ?: "不可用")
+        }
+        val chosen=address ?: target()
+        deviceHint.text=if(found.isEmpty())"正在搜索… 可返回首页使用手动连接" else "选择接收端，然后在首页开始投屏"
+        val caption=when {
+            stopping -> "正在停止…"
+            running -> "停止投屏"
+            pending -> "连接中…"
+            else -> "开始投屏"
+        }
+        if(startTile.text.toString()!=caption) {
+            startTile.text=caption
+            setButtonStyle(startTile,true,running)
+        }
+        selectTile.isEnabled=canChangeConnection()
+        manualTile.isEnabled=canChangeConnection()
         searchProgress.visibility=if((found.isEmpty()&&!running&&!pending&&!draining)||(running&&!StreamService.connected&&StreamService.startupStatus.isNotBlank())) View.VISIBLE else View.GONE
         val detail=when {
-            running&&StreamService.lockedSummary.isNotBlank() -> StreamService.lockedSummary
+            running&&StreamService.lockedSummary.isNotBlank() -> "${address.orEmpty()}  ·  ${StreamService.lockedSummary}"
             draining -> "正在释放上次投屏的资源…"
-            running||pending -> "投屏控制"
+            running||pending -> address.orEmpty()
+            chosen!=null -> if(isUsb)"ADB USB · 可启动" else "${found[chosen]?.tv?.name.orEmpty()}   $chosen"
             found.isEmpty() && isUsb -> "请连接 USB 线，在电视上打开 UDP-RDP，并在手机上确认 USB 调试。"
             found.isEmpty() -> "请在同一网络中的电视上打开 UDP-RDP。"
             isUsb -> "ADB USB 已连接，请点击「启动」。"
@@ -1241,33 +1207,12 @@ class MainActivity: Activity() {
         }
         if(status.text.toString()!=detail) status.text=detail
         deviceButtons.forEach { (host,button) ->
-            val current=address==host
-            val caption=when {
-                current&&stopping -> "…"
-                current&&running -> "停止"
-                current&&pending -> "…"
-                host==UsbTunnel.HOST -> "启动"
-                else -> "开始"
-            }
-            if(button.text.toString()!=caption) {
-                button.text=caption;setButtonStyle(button,true,current&&running)
-            }
-            button.isEnabled=if(draining)false else if(running) current&&!stopping else !pending&&host in found
-            button.alpha=if(button.isEnabled) 1f else 0.5f
+            button.isEnabled=canChangeConnection() && host in found
+            val pick=if(host==selectedAddress)"已选" else "选择"
+            if(button.text!=pick)button.text=pick
             val name=found[host]?.tv?.name?.takeIf { it.isNotBlank() }
             if(name!=null&&deviceNames[host]?.text?.toString()!=name)deviceNames[host]?.text=name
-            val duplicate=name!=null&&found.values.count { it.tv.name==name }>1
-            val secondary=when {
-                current&&stopping -> "正在停止…"
-                current&&running&&StreamService.reconnecting -> "正在尝试连接"
-                current&&running&&StreamService.connected -> "投屏中"
-                current&&running&&StreamService.startupStatus.isNotBlank() -> StreamService.startupStatus
-                current&&(running||pending) -> "正在连接…"
-                duplicate -> host
-                host==UsbTunnel.HOST -> "ADB USB · 可启动"
-                else -> "可用"
-            }
-            if(deviceDetails[host]?.text?.toString()!=secondary)deviceDetails[host]?.text=secondary
+            deviceDetails[host]?.text=if(host==UsbTunnel.HOST)"ADB USB" else host
         }
         val notice=if(running) "画质参数将在下次启动时生效。" else "设置会自动保存。"
         if(settingsNotice.text.toString()!=notice)settingsNotice.text=notice
@@ -1304,7 +1249,9 @@ class MainActivity: Activity() {
     override fun onPause() { foregroundPage=false;ambient.setAnimating(false);save(); super.onPause() }
     override fun onDestroy() {
         aboutDialog?.dismiss();aboutDialog=null
-        presetMotion.finish();connectionMotion.finish();sectionMotions.values.forEach { it.finish() }
+        lan.close()
+        panels.toList().forEach { it.dismiss() }
+        connectionMotion.finish()
         home.animate().cancel();appSettings.animate().cancel()
         if(isFinishing && !StreamService.running && !StreamService.cleaningUp && pendingUntil<=SystemClock.elapsedRealtime()) {
             if(isUsb && captureRequested)UsbSenderBridge.stream(false)
@@ -1312,11 +1259,42 @@ class MainActivity: Activity() {
         Shizuku.removeRequestPermissionResultListener(screenPermissionListener);super.onDestroy()
     }
     override fun onResume() {
-        super.onResume();foregroundPage=true;updater.resume();refreshConnection()
+        super.onResume();foregroundPage=true;refreshConnection()
     }
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (page != 0) showPage(0) else super.onBackPressed()
+        if(page!=0)showPage(0) else leaveHome()
+    }
+    private fun target():String? = selectedAddress?.takeIf { it in found }
+        ?: if(selectedAddress==null) found.keys.singleOrNull() else null
+
+    private fun chooseDevice() {
+        if(devicePanel?.isShowing==true || devices.parent!=null)return
+        devicePanel=panel("选择设备",devices,deviceButtons[selectedAddress])
+    }
+    private fun leaveHome() {
+        when {
+            StreamService.running -> confirmStop()
+            !canChangeConnection() || fitPermissionStage!=0 ->
+                Toast.makeText(this,"正在处理投屏请求，请稍候",Toast.LENGTH_SHORT).show()
+            else -> {
+                discoveryStarted=false
+                syncDiscovery()
+                AppModeNavigation.choose(this)
+            }
+        }
+    }
+    private fun confirmStop() {
+        val host=StreamService.targetAddress ?: return
+        Ui.showDialog(this,AlertDialog.Builder(this).setTitle("停止投屏？")
+            .setNegativeButton("继续投屏",null)
+            .setPositiveButton("停止") { _,_ ->
+                if(StreamService.running && StreamService.targetAddress==host)deviceAction(host)
+            }.create())
+    }
+    override fun dispatchKeyEvent(event:android.view.KeyEvent):Boolean {
+        if(::screen.isInitialized && TvUi.navigate(screen,event))return true
+        return super.dispatchKeyEvent(event)
     }
     private fun selectedProfile():Int = StreamQualityPreset.entries.indexOfFirst {
         it.resolutionIndex==resolution.selectedItemPosition && it.fpsIndex==fps.selectedItemPosition && it.mbps==bitrate.progress+2
@@ -1368,11 +1346,11 @@ class MainActivity: Activity() {
             .putBoolean("transmit_audio",transmitAudio.isChecked).putBoolean("tv_overlay",tvOverlay.isChecked)
             .putBoolean("save_report",saveReport.isChecked).apply()
     }
-    private fun begin(address:String) {
+    private fun begin(address:String,manual:Boolean=false) {
         if(DisplayPowerController.restoring) { Toast.makeText(this,"正在恢复显示设置…",Toast.LENGTH_SHORT).show();return }
         if(StreamService.running || StreamService.cleaningUp || captureRequested || pendingUntil > SystemClock.elapsedRealtime()) { Toast.makeText(this,"请先结束当前连接",Toast.LENGTH_SHORT).show(); return }
         val seen=found[address]
-        if(seen==null||SystemClock.elapsedRealtime()-seen.seenAt>availableForMs) {
+        if(!manual && (seen==null||SystemClock.elapsedRealtime()-seen.seenAt>availableForMs)) {
             refreshConnection()
             Toast.makeText(this,"电视已不可用",Toast.LENGTH_SHORT).show();return
         }
@@ -1381,7 +1359,7 @@ class MainActivity: Activity() {
         if(fitDisplay.isChecked && !DisplayPowerController.authorized()) {
             requestStreamPermission();return
         }
-        prefs.edit().putString("last_tv_name",seen.tv.name.ifBlank { "电视" }).apply()
+        prefs.edit().putString("last_tv_name",seen?.tv?.name?.takeIf { it.isNotBlank() } ?: address).apply()
         val usbConnection=if(isUsb)UsbSenderBridge.advertisedConnectionId() else null
         if(isUsb && (address!=UsbTunnel.HOST || usbConnection==null)) {
             refreshConnection();Toast.makeText(this,"ADB USB 不可用",Toast.LENGTH_SHORT).show();return

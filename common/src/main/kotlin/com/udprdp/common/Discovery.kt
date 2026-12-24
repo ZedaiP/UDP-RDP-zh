@@ -23,33 +23,68 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
     private val epoch=java.util.concurrent.atomic.AtomicInteger()
     private var registered = false
     private var browsing = false
+    @Volatile private var mdns = "启动中"
+    @Volatile private var error = ""
+    @Volatile private var sent = 0L
+    @Volatile private var received = 0L
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val resolving = mutableMapOf<String,NsdServiceInfo>()
+    fun status(): String = buildString {
+        append("发现 50000 · " + (if (socket?.isClosed == false) "监听中" else "未就绪"))
+        append("   广播已发 $sent   收到 $received\nmDNS · $mdns")
+        if(error.isNotEmpty()) append("\n最近错误 · $error")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolve(info: NsdServiceInfo, attempt: Int = 0) {
+        val name = info.serviceName
+        if(!active.get() || resolving[name] !== info) return
+        fun retry() {
+            main.post {
+                if (resolving[name] !== info || !active.get()) return@post
+                if (attempt < 4) main.postDelayed({ resolve(info, attempt + 1) }, 400L shl attempt)
+                else error = "mDNS 解析失败 · $name"
+            }
+        }
+        runCatching {
+            nsd.resolveService(info, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(service: NsdServiceInfo, code: Int) = retry()
+                override fun onServiceResolved(service: NsdServiceInfo) {
+                    val ip = if (Build.VERSION.SDK_INT >= 34)
+                        service.hostAddresses.firstOrNull { it is Inet4Address } else service.host
+                    if (ip !is Inet4Address) { retry(); return }
+                    main.post { if(active.get() && resolving[name] === info) candidates[name] = ip }
+                }
+            })
+        }.onFailure { retry() }
+    }
     private val registration = object : NsdManager.RegistrationListener {
-        override fun onServiceRegistered(info: NsdServiceInfo) { registered = true; if (!active.get()) runCatching { nsd.unregisterService(this) } }
-        override fun onRegistrationFailed(info: NsdServiceInfo, error: Int) { Log.w("UDP-RDP","LAN NSD register failed: $error") }
+        override fun onServiceRegistered(info: NsdServiceInfo) { mdns = "已注册"; registered = true; if (!active.get()) runCatching { nsd.unregisterService(this) } }
+        override fun onRegistrationFailed(info: NsdServiceInfo, error: Int) { mdns = "注册失败 $error"; Log.w("UDP-RDP","LAN NSD register failed: $error") }
         override fun onServiceUnregistered(info: NsdServiceInfo) { registered = false }
         override fun onUnregistrationFailed(info: NsdServiceInfo, error: Int) {}
     }
     private val listener = object : NsdManager.DiscoveryListener {
-        override fun onDiscoveryStarted(type: String) { browsing = true; if (!active.get()) runCatching { nsd.stopServiceDiscovery(this) } }
+        override fun onDiscoveryStarted(type: String) { mdns = "搜索中"; browsing = true; if (!active.get()) runCatching { nsd.stopServiceDiscovery(this) } }
         override fun onDiscoveryStopped(type: String) { browsing = false }
-        override fun onStartDiscoveryFailed(type: String, error: Int) { Log.w("UDP-RDP","LAN NSD browse failed: $error") }
+        override fun onStartDiscoveryFailed(type: String, error: Int) { mdns = "搜索失败 $error"; Log.w("UDP-RDP","LAN NSD browse failed: $error") }
         override fun onStopDiscoveryFailed(type: String, error: Int) {}
-        override fun onServiceLost(info: NsdServiceInfo) { candidates.remove(info.serviceName) }
+        override fun onServiceLost(info: NsdServiceInfo) {
+            main.post { resolving.remove(info.serviceName); candidates.remove(info.serviceName) }
+        }
         override fun onServiceFound(info: NsdServiceInfo) {
-            if (!active.get()) return
-            val generation=epoch.get()
-            runCatching { nsd.resolveService(info, object : NsdManager.ResolveListener {
-                override fun onResolveFailed(info: NsdServiceInfo, error: Int) {}
-                override fun onServiceResolved(info: NsdServiceInfo) {
-                    if (active.get() && epoch.get()==generation) info.host?.let { candidates[info.serviceName]=it }
+            main.post {
+                if (active.get() && (resolving.size < 32 || info.serviceName in resolving.keys)) {
+                    resolving[info.serviceName] = info
+                    resolve(info)
                 }
-            }) }
+            }
         }
     }
     fun start(lanBinding:LocalRoute?=null) {
         if (!active.compareAndSet(false,true)) return
         val generation=epoch.incrementAndGet()
-        runCatching { multicast?.setReferenceCounted(false); multicast?.acquire() }
+        runCatching { multicast?.setReferenceCounted(false); multicast?.acquire() }.onFailure { error = "组播锁 · ${it.message}" }
         runCatching {
             if (receiver) nsd.registerService(NsdServiceInfo().apply {
                 serviceName = "UDP-RDP " + Build.MODEL
@@ -58,7 +93,8 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
                 setAttribute("model", Build.MODEL)
             }, NsdManager.PROTOCOL_DNS_SD, registration)
             else nsd.discoverServices("_udprdp._udp.", NsdManager.PROTOCOL_DNS_SD, listener)
-        }
+        }.onFailure { mdns = "启动失败 · ${it.message}" }
+        val lastPeer = if (receiver) null else DeviceHistory.last(context)
         thread(name="discovery") {
           while(active.get() && epoch.get()==generation) {
             var local:DatagramSocket?=null
@@ -67,11 +103,15 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
                 // Broadcast reception needs a wildcard bind on some Android stacks.
                 // All LAN transmissions use a separate source-bound socket.
                 fun lanRoutes():List<LocalRoute> = if(lanBinding!=null)listOf(lanBinding) else LanRoute.candidates(context)
-                fun routedToPeer(peer:InetAddress):Boolean=lanRoutes().any { it.valid(peer) }
-                fun sendLan(route:LocalRoute,target:InetAddress,msg:ByteArray) {
+                val limited = InetAddress.getByAddress(ByteArray(4) { -1 })
+                fun sendLan(route:LocalRoute,target:InetAddress,msg:ByteArray,broadcast:Boolean=false) {
                     runCatching { Wire.socket(route=route).use { tx ->
                         tx.broadcast=true;Wire.send(tx,target,Wire.DISCOVERY,msg)
-                    } }.onFailure { Log.d("UDP-RDP","LAN discovery send ${route.interfaceName}: "+it.message) }
+                    } }.onSuccess { if (broadcast) sent++ }
+                        .onFailure {
+                            error = "$target · ${it.message}"
+                            Log.d("UDP-RDP","LAN discovery send ${route.interfaceName}: "+it.message)
+                        }
                 }
                 local=s
                 if (!active.get() || epoch.get()!=generation) { s.close(); return@thread }
@@ -86,13 +126,13 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
                         last = now
                         if(!quietWhen()) {
                             val routes=lanRoutes()
+                            if (routes.isEmpty()) error = "未找到可用的局域网接口"
                             routes.forEach { route ->
-                                val targets=runCatching {
-                                    NetworkInterface.getByName(route.interfaceName)?.interfaceAddresses.orEmpty()
-                                        .filter { it.address==route.local }.mapNotNull { it.broadcast }
-                                }.getOrDefault(emptyList())
-                                targets.forEach { sendLan(route,it,msg) }
-                                if(!receiver)candidates.values.distinct().take(16).filter { route.valid(it) }
+                                // Some Android TV stacks expose a prefix but no broadcast address.
+                                LanPeer.broadcast(route.local,route.prefix)?.let { sendLan(route,it,msg,true) }
+                                sendLan(route,limited,msg,true)
+                                if (!receiver) (listOfNotNull(lastPeer) + candidates.values)
+                                    .distinct().take(16).filter { route.valid(it) }
                                     .forEach { sendLan(route,it,msg) }
                             }
                         }
@@ -101,11 +141,26 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
                     try { s.receive(p) } catch (_: SocketTimeoutException) { continue }
                     if(!active.get() || epoch.get()!=generation || quietWhen()) continue
                     val j = Wire.parse(data,p.length) ?: continue
-                    if (receiver && j.optString("type") == "discover") lanRoutes().firstOrNull { it.valid(p.address) }?.let { sendLan(it,p.address,msg) }
-                    if (!receiver && j.optString("type") == "beacon" && routedToPeer(p.address))
-                        found(Tv(j.optString("name"),j.optString("model"),p.address.hostAddress ?: continue))
+                    val routes = lanRoutes()
+                    if (routes.any { it.local == p.address }) continue
+                    received++
+                    val route = routes.firstOrNull { it.valid(p.address) }
+                    if (route == null) { error = "未通过子网或路由校验 · ${p.address.hostAddress}"; continue }
+                    when(j.optString("type")) {
+                        "discover" -> if (receiver) sendLan(route,p.address,msg)
+                        "beacon" -> if (!receiver) found(Tv(j.optString("name").take(80),
+                            j.optString("model").take(80),p.address.hostAddress ?: continue))
+                        "lanTest" -> {
+                            val id = j.optString("session")
+                            if (id.length != 36 || p.port < 1024) continue
+                            val extra = JSONObject().put("status", if(receiver) "ok" else "sender")
+                            runCatching { Wire.send(s,p.address,p.port,Wire.control("lanTestAck",id,extra)) }
+                                .onFailure { error = "诊断应答 · ${it.message}" }
+                        }
+                    }
                 }
             } catch (e: Exception) {
+                error = "发现服务 · ${e.message}"
                 if(active.get() && epoch.get()==generation)android.util.Log.w("UDP-RDP","Discovery socket failed; retrying",e)
             } finally {
                 local?.close()
@@ -116,16 +171,9 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
         }
     }
     fun stop() {
-        active.set(false); epoch.incrementAndGet(); socket?.close(); socket=null; candidates.clear()
+        active.set(false); epoch.incrementAndGet(); socket?.close(); socket=null; candidates.clear(); resolving.clear(); main.removeCallbacksAndMessages(null)
         if (registered) runCatching { nsd.unregisterService(registration) }
         if (browsing) runCatching { nsd.stopServiceDiscovery(listener) }
         runCatching { if (multicast?.isHeld == true) multicast.release() }
-    }
-    companion object {
-        fun broadcasts(): Set<InetAddress> = buildSet {
-            add(InetAddress.getByName("255.255.255.255"))
-            runCatching { NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.name.startsWith("p2p",true) }.flatMap { it.interfaceAddresses }.mapNotNull { it.broadcast }.forEach { add(it) } }
-        }
-        fun ip(): String = runCatching { NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress }.getOrNull() ?: "—"
     }
 }

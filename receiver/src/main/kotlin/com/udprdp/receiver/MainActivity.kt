@@ -36,7 +36,6 @@ class MainActivity:Activity() {
             }
         }
     } }
-    private lateinit var updater:Updater
     private val homeAmbient=AmbientBackground()
     private var homeResumed=false
     private var beaconGlow:View?=null
@@ -228,7 +227,48 @@ class MainActivity:Activity() {
         }
     }
     private var dialog:AlertDialog?=null
-    private var pendingModeSwitchAt=0L
+    private val lan = LanDialogs(this)
+    private var homeStatus: TextView? = null
+    private var homeIp: TextView? = null
+    private var homeDialog: Dialog? = null
+    @Volatile private var controlError = ""
+    private val localPrefs by lazy { getSharedPreferences("receiver_local",MODE_PRIVATE) }
+
+    private fun controlStatus():String = when {
+        lanControl.socket?.isClosed == false -> "控制 50003 · 监听中"
+        controlError.isNotEmpty() -> "控制 50003 · $controlError"
+        lanControl.route == null -> "控制 50003 · 无可用网络接口"
+        else -> "控制 50003 · 正在启动"
+    }
+    private fun showReceiverSettings() {
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        fun option(key:String,title:String,default:Boolean) {
+            val item=TvUi.button(this,title) {}
+            fun refresh() {
+                item.text=title + if (localPrefs.getBoolean(key,default)) "   ·   开" else "   ·   关"
+            }
+            item.setOnClickListener {
+                localPrefs.edit().putBoolean(key,!localPrefs.getBoolean(key,default)).apply()
+                refresh()
+            }
+            refresh()
+            body.addView(item,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=Ui.dp(this@MainActivity,8) })
+        }
+        option("mute","本机静音",false)
+        option("overlay","允许显示性能指标",true)
+        body.addView(Ui.text(this,"下一次投屏时生效。画质和播放参数由发送端选择。",13f))
+        homeDialog=TvUi.panel(this,"接收设置",body)
+    }
+    private fun leaveHome() {
+        if (session==null && !closingSession && drainingSessions.get()==0) {
+            stopReceiving()
+            AppModeNavigation.choose(this)
+        } else Toast.makeText(this,"请等待投屏资源释放",Toast.LENGTH_SHORT).show()
+    }
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        if(homeStatus != null && TvUi.navigate(findViewById(android.R.id.content),event))return true
+        return super.dispatchKeyEvent(event)
+    }
     private val handler=Handler(Looper.getMainLooper())
     private val watchdog=object:Runnable {
         override fun run() {
@@ -248,7 +288,6 @@ class MainActivity:Activity() {
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        updater=Updater(this,AppModeNavigation.APK_ASSET)
         showHome()
     }
     override fun onStart() {
@@ -264,6 +303,12 @@ class MainActivity:Activity() {
         syncControl(usbControl,active.get())
         usb.update(idle && usbControl.socket?.isClosed==false,active.get() && session!=null && sessionUsb,closingSession && closingUsb)
         val lanSocket=lanControl.socket
+        homeIp?.text = lanRoute?.local?.hostAddress ?: "未连接局域网"
+        homeStatus?.text = when {
+            draining -> "正在释放资源…"
+            lanSocket?.isClosed == false -> "等待连接"
+            else -> controlStatus()
+        }
         val lanIdle=idle && lanSocket?.isClosed==false
         if(lanIdle && discovery==null)discovery=Discovery(this,true).apply {
             quietWhen={!active.get() || session!=null || drainingSessions.get()>0 || lanControl.socket!==lanSocket || lanSocket?.isClosed!=false}
@@ -286,7 +331,6 @@ class MainActivity:Activity() {
         super.onResume();homeResumed=true
         homeAmbient.setAnimating(session==null && ValueAnimator.areAnimatorsEnabled())
         updateBeaconPulse()
-        updater.resume()
     }
     override fun onPause() {
         homeResumed=false;homeAmbient.setAnimating(false);updateBeaconPulse()
@@ -320,7 +364,6 @@ class MainActivity:Activity() {
     private fun showHome() {
         requestDisplayCadence(0)
         fullscreen(false)
-        pendingModeSwitchAt=0
         val root=FrameLayout(this).apply { background=homeAmbient }
         val page=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -335,10 +378,11 @@ class MainActivity:Activity() {
             typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
             setPadding(0,0,0,0)
         })
-        title.addView(Ui.text(this,"本地屏幕投屏",13f).apply {
+        title.addView(Ui.text(this,"接收端 · 局域网 / USB",13f).apply {
             setTextColor(Ui.muted);setPadding(0,Ui.dp(this@MainActivity,3),0,0)
         })
         header.addView(title,LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(TvUi.signature(this),LinearLayout.LayoutParams(-2,-2))
         page.addView(header,LinearLayout.LayoutParams(-1,-2))
         val center=FrameLayout(this)
         val card=LinearLayout(this).apply {
@@ -351,8 +395,8 @@ class MainActivity:Activity() {
             scaleType=ImageView.ScaleType.FIT_CENTER
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val iconSize=Ui.dp(this,96)
-        val haloSize=Ui.dp(this,124)
+        val iconSize=Ui.dp(this,60)
+        val haloSize=Ui.dp(this,72)
         val glow=ImageView(this).apply {
             setImageBitmap(beaconGlowBitmap(haloSize,iconSize))
             scaleType=ImageView.ScaleType.FIT_CENTER
@@ -365,62 +409,41 @@ class MainActivity:Activity() {
             addView(logo,FrameLayout.LayoutParams(iconSize,iconSize,Gravity.CENTER))
         }
         card.addView(iconBox,LinearLayout.LayoutParams(haloSize,haloSize))
-        card.addView(Ui.text(this,"准备连接",24f).apply {
-            gravity=Gravity.CENTER;setTextColor(Color.WHITE)
-            typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
-        },LinearLayout.LayoutParams(-1,-2))
-        center.addView(card,FrameLayout.LayoutParams(Ui.dp(this,360),-2,Gravity.CENTER))
+        homeStatus = Ui.text(this,"正在启动…",15f).apply {
+            gravity=Gravity.CENTER;setTextColor(Ui.mint)
+            card.addView(this,LinearLayout.LayoutParams(-1,-2))
+        }
+        homeIp = Ui.text(this,"—",23f).apply {
+            gravity=Gravity.CENTER
+            typeface=android.graphics.Typeface.MONOSPACE
+            card.addView(this,LinearLayout.LayoutParams(-1,-2))
+        }
+        center.addView(card,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
         beaconGlow=glow
-        page.addView(center,LinearLayout.LayoutParams(-1,0,1f))
-        // TV remotes: every function lives on this screen as a focusable tile, so nothing essential hides behind a dialog.
-        val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        fun tile(text:String):Button=Button(this).apply {
-            this.text=text;isAllCaps=false
-            Ui.styleButton(this@MainActivity,this)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,15f)
-            isFocusable=true
+        page.addView(center,LinearLayout.LayoutParams(-1,-2).apply { topMargin=Ui.dp(this@MainActivity,10) })
+        val settings=TvUi.button(this,"接收设置") { showReceiverSettings() }
+        val diagnostics=TvUi.button(this,"网络诊断") {
+            lan.show { controlStatus()+"\n"+(discovery?.status() ?: "发现服务未启动") }
         }
-        fun addRow(vararg items:Button) {
-            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-            items.forEachIndexed { i,b ->
-                row.addView(b,LinearLayout.LayoutParams(0,Ui.dp(this@MainActivity,56),1f).apply { if(i>0) leftMargin=Ui.dp(this@MainActivity,10) })
-            }
-            grid.addView(row,LinearLayout.LayoutParams(Ui.dp(this@MainActivity,420),-2).apply { topMargin=Ui.dp(this@MainActivity,10) })
-        }
-        val switchTile=tile("切换工作模式")
-        switchTile.setOnClickListener {
-            val can=session==null && !closingSession && drainingSessions.get()==0
-            if(!can) Toast.makeText(this,"请先结束投屏并等待资源释放",Toast.LENGTH_LONG).show()
-            else {
-                val now=SystemClock.elapsedRealtime()
-                if(pendingModeSwitchAt>0 && now-pendingModeSwitchAt<3500) {
-                    pendingModeSwitchAt=0
-                    AppModeNavigation.open(this,AppMode.SEND) { stopReceiving() }
-                } else {
-                    pendingModeSwitchAt=now
-                    switchTile.text="再按一次，确认切换到发送端"
-                    handler.postDelayed({ if(pendingModeSwitchAt==now) { pendingModeSwitchAt=0; switchTile.text="切换工作模式" } },3500)
-                }
-            }
-        }
-        val updateTile=tile("检查更新")
-        updateTile.setOnClickListener { updater.check() }
-        val aboutTile=tile("关于")
-        aboutTile.setOnClickListener {
-            Ui.showDialog(this,AlertDialog.Builder(this).setTitle("关于 UDP-RDP")
-                .setMessage("版本 "+Ui.version(this)+"\n本地屏幕投屏 · 接收端")
+        val about=TvUi.button(this,"关于") {
+            homeDialog=Ui.showDialog(this,AlertDialog.Builder(this).setTitle("关于 UDP-RDP")
+                .setMessage("版本 "+Ui.version(this)+"\n原作 josywtf   ·   电视适配 Zedai")
                 .setPositiveButton("关闭",null).create(),AlertDialog.BUTTON_POSITIVE)
         }
-        val exitTile=tile("退出应用")
-        exitTile.setOnClickListener { finish() }
-        if(AppModeNavigation.isUnified(this)) { addRow(switchTile,updateTile);addRow(aboutTile,exitTile) }
-        else { addRow(updateTile,aboutTile);addRow(exitTile) }
-        page.addView(grid,LinearLayout.LayoutParams(-1,-2))
-        root.addView(page,FrameLayout.LayoutParams(-1,-1))
+        val switch=TvUi.button(this,"切换模式",true) { leaveHome() }
+        page.addView(TvUi.grid(this,listOf(settings,diagnostics,about,switch)),
+            LinearLayout.LayoutParams(-1,-2).apply { topMargin=Ui.dp(this@MainActivity,14) })
+        val scroll=ScrollView(this).apply {
+            isFillViewport=true
+            addView(FrameLayout(this@MainActivity).apply {
+                addView(page,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
+            },FrameLayout.LayoutParams(-1,-2))
+        }
+        root.addView(scroll,FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels,Ui.dp(this,600)),-1,Gravity.CENTER))
         setContentView(root)
         homeAmbient.setAnimating(homeResumed && session==null && ValueAnimator.areAnimatorsEnabled())
         updateBeaconPulse()
-        (if(AppModeNavigation.isUnified(this)) switchTile else updateTile).requestFocus()
+        TvUi.focus(settings)
     }
     private fun syncControl(slot:ControlSlot,enabled:Boolean,route:LocalRoute?=null) {
         if(enabled==slot.requested && route===slot.route)return
@@ -439,6 +462,7 @@ class MainActivity:Activity() {
                 local=s
                 synchronized(controlLock) {
                     if(!active.get() || epoch.get()!=token)return@thread
+                    if(slot.kind==ControlKind.LAN)controlError=""
                     slot.socket=s
                 }
                 val b=ByteArray(4096)
@@ -531,6 +555,7 @@ class MainActivity:Activity() {
                     handler.post { if(active.get() && slot.socket===s) onControl(j,from,arrivedUs,s,route,slot.kind) }
                 }
             } catch(e:Exception) {
+                if(active.get() && epoch.get()==token && slot.kind==ControlKind.LAN)controlError=e.message ?: "绑定失败"
                 if(active.get() && epoch.get()==token) android.util.Log.e("UDP-RDP","Control socket: $kind",e)
             } finally {
                 local?.close()
@@ -552,6 +577,7 @@ class MainActivity:Activity() {
     private val telemetryWorker=ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,ArrayBlockingQueue<Runnable>(4),
         { task -> Thread(task,"receiver-telemetry") },ThreadPoolExecutor.DiscardOldestPolicy())
     override fun onDestroy(){
+        lan.close();homeDialog?.dismiss()
         replyWorker.shutdownNow();telemetryWorker.shutdownNow()
         super.onDestroy()
     }
@@ -582,7 +608,10 @@ class MainActivity:Activity() {
             if(kind==ControlKind.USB && !sessionUsb)return
             if(sessionUsb && next.transport!="tcp") { sessionUsb=false;return }
             sessionRoute=route
-            receiverOptions=ReceiverOptions.from(j.optJSONObject("receiverOptions"))
+            receiverOptions=ReceiverOptions.from(j.optJSONObject("receiverOptions")).let {
+                it.copy(mute=it.mute || localPrefs.getBoolean("mute",false),
+                    overlay=it.overlay && localPrefs.getBoolean("overlay",true))
+            }
             session=id; peer=from; spec=next;sessionControl=socket
             syncBeacons()
             runtimeAttempts=0;healthySince=0;sourceBlocked=false;diagnosticAt=0
@@ -663,6 +692,7 @@ class MainActivity:Activity() {
         if(oldPlayer!=null)oldPlayer.close(done) else Playback.afterLifecycle(done)
     }
     private fun showPlayer() {
+        lan.close();homeDialog?.dismiss();homeDialog=null;homeStatus=null;homeIp=null
         beaconPulse?.cancel();beaconPulse=null;beaconGlow=null
         homeAmbient.setAnimating(false)
         spec?.let { requestDisplayCadence(it.fps) }
@@ -886,7 +916,7 @@ class MainActivity:Activity() {
                 .setPositiveButton("退出") { _,_-> stopSession(true) }
             dialog=builder.create()
             Ui.showDialog(this,dialog!!)
-        } else super.onBackPressed()
+        } else leaveHome()
     }
 }
 

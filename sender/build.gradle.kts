@@ -5,6 +5,7 @@ plugins {
 android {
     namespace = "com.udprdp.sender"
     compileSdk = 35
+    testOptions.unitTests.isIncludeAndroidResources = true
     buildFeatures { aidl = true }
     defaultConfig {
         applicationId = "com.udprdp.sender"
@@ -22,6 +23,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     implementation(project(":common"))
     implementation(project(":receiver"))
     implementation("dev.rikka.shizuku:api:13.1.5")

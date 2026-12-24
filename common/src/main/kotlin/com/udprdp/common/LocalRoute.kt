@@ -23,6 +23,11 @@ class LocalRoute(val local: Inet4Address, val interfaceName: String) {
             return true
         }
     }
+    val prefix: Int get() = runCatching {
+        NetworkInterface.getByName(interfaceName)?.interfaceAddresses
+            ?.firstOrNull { it.address == local }?.networkPrefixLength?.toInt()
+    }.getOrNull() ?: 0
+
     val pinned: Boolean by lazy {
         runCatching { DatagramSocket().use { NativeVideo.pinInterface(it, interfaceName) } }.getOrDefault(false)
     }
@@ -34,12 +39,12 @@ class LocalRoute(val local: Inet4Address, val interfaceName: String) {
         val subnet = nic.interfaceAddresses.firstOrNull { it.address == local } ?: return false
         val bits = subnet.networkPrefixLength.toInt()
         if (bits !in 1..32) return false
-        if (peer != null && (peer !is Inet4Address || peer == local ||
-                !sameSubnet(local.address, peer.address, bits))) return false
+        if (peer != null && !LanPeer.accepts(local, bits, peer)) return false
         if (pinned) return true
         // Both directions of prefix containment are covered by min(prefix).
         val overlap = NetworkInterface.getNetworkInterfaces().toList().any { other ->
             other.name != interfaceName && other.isUp && !other.isLoopback &&
+                LanRoute.isLanInterface(other.name) &&
                 other.interfaceAddresses.any { candidate ->
                     val ip = candidate.address as? Inet4Address
                     val prefix = candidate.networkPrefixLength.toInt()
@@ -72,7 +77,7 @@ object LanRoute {
         Regex("(?i)(wlan|swlan|wifi|ap|softap|sap|eth|en)[a-z0-9_.-]*").matches(name) &&
             !name.contains("p2p",true)
 
-    private fun routes(context:Context,previous:LocalRoute?):List<LocalRoute> {
+    internal fun routes(context:Context,previous:LocalRoute?):List<LocalRoute> {
         val addresses=linkedSetOf<Pair<Inet4Address,String>>()
         val excluded=mutableSetOf<String>()
         runCatching {
