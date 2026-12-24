@@ -8,6 +8,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
+import android.view.KeyEvent
+import android.view.View
 import android.widget.*
 
 /** Shared visual language for the phone, TV and application dialogs. */
@@ -66,17 +68,46 @@ object Ui {
         scaleType=ImageView.ScaleType.CENTER_INSIDE;setPadding(dp(a,12),dp(a,12),dp(a,12),dp(a,12))
         isFocusable=true;setOnClickListener { action() }
     }
+    private val dialogKeys=setOf(KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER,KeyEvent.KEYCODE_BUTTON_A)
+    private fun moveFocus(bar:List<Button>,from:Button,delta:Int) {
+        val enabled=bar.filter { it.isEnabled }
+        if(enabled.isEmpty()) return
+        val i=enabled.indexOf(from)
+        enabled[if(i<0) 0 else (i+delta+enabled.size)%enabled.size].requestFocus()
+    }
     fun showDialog(a:Activity,dialog:AlertDialog,focus:Int=AlertDialog.BUTTON_NEGATIVE):AlertDialog {
         dialog.show()
         dialog.window?.setBackgroundDrawable(InsetDrawable(shape(a,panel,22,outline),dp(a,12)))
+        val bar=ArrayList<Button>()
         listOf(AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL,AlertDialog.BUTTON_POSITIVE).forEach { which ->
             dialog.getButton(which)?.let { b ->
                 styleButton(a,b,which==AlertDialog.BUTTON_POSITIVE)
                 b.setPadding(dp(a,12),dp(a,8),dp(a,12),dp(a,8))
+                if(b.visibility==View.VISIBLE) bar.add(b)
             }
         }
-        val preferred=dialog.getButton(focus) ?: dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        // TV remotes: default dialog focus search differs by firmware, so drive the button row ourselves.
+        bar.forEachIndexed { index,b ->
+            b.setOnKeyListener { _,keyCode,event ->
+                if(keyCode !in dialogKeys) return@setOnKeyListener false
+                if(event.action==KeyEvent.ACTION_UP) return@setOnKeyListener true
+                if(event.action!=KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when(keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_UP -> moveFocus(bar,b,-1)
+                    KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_DOWN -> moveFocus(bar,b,1)
+                    else -> b.performClick()
+                }
+                true
+            }
+        }
+        val preferred=(dialog.getButton(focus) ?: dialog.getButton(AlertDialog.BUTTON_POSITIVE) ?: bar.firstOrNull())
+            ?.takeIf { it.visibility==View.VISIBLE } ?: bar.firstOrNull()
         preferred?.requestFocus()
+        // Layout or window-focus timing can drop the initial focus on some TV firmware; re-assert it.
+        val decor=dialog.window?.decorView
+        decor?.post { if(dialog.isShowing && bar.none { it.isFocused }) preferred?.requestFocus() }
+        decor?.postDelayed({ if(dialog.isShowing && bar.none { it.isFocused }) preferred?.requestFocus() },300)
         return dialog
     }
     fun version(a:Activity):String=a.packageManager.getPackageInfo(a.packageName,0).versionName ?: "?"

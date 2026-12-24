@@ -228,6 +228,7 @@ class MainActivity:Activity() {
         }
     }
     private var dialog:AlertDialog?=null
+    private var pendingModeSwitchAt=0L
     private val handler=Handler(Looper.getMainLooper())
     private val watchdog=object:Runnable {
         override fun run() {
@@ -319,6 +320,7 @@ class MainActivity:Activity() {
     private fun showHome() {
         requestDisplayCadence(0)
         fullscreen(false)
+        pendingModeSwitchAt=0
         val root=FrameLayout(this).apply { background=homeAmbient }
         val page=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -337,12 +339,6 @@ class MainActivity:Activity() {
             setTextColor(Ui.muted);setPadding(0,Ui.dp(this@MainActivity,3),0,0)
         })
         header.addView(title,LinearLayout.LayoutParams(0,-2,1f))
-        val update=Ui.iconButton(this,com.udprdp.common.R.drawable.ui_refresh,"检查更新") { updater.check() }
-        header.addView(update,LinearLayout.LayoutParams(Ui.dp(this,56),Ui.dp(this,52)))
-        if(AppModeNavigation.isUnified(this)) {
-            val settings=Ui.iconButton(this,com.udprdp.common.R.drawable.ui_settings,"设置") { showRoleSettings() }
-            header.addView(settings,LinearLayout.LayoutParams(Ui.dp(this,56),Ui.dp(this,52)).apply { leftMargin=Ui.dp(this@MainActivity,8) })
-        }
         page.addView(header,LinearLayout.LayoutParams(-1,-2))
         val center=FrameLayout(this)
         val card=LinearLayout(this).apply {
@@ -376,22 +372,55 @@ class MainActivity:Activity() {
         center.addView(card,FrameLayout.LayoutParams(Ui.dp(this,360),-2,Gravity.CENTER))
         beaconGlow=glow
         page.addView(center,LinearLayout.LayoutParams(-1,0,1f))
+        // TV remotes: every function lives on this screen as a focusable tile, so nothing essential hides behind a dialog.
+        val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        fun tile(text:String):Button=Button(this).apply {
+            this.text=text;isAllCaps=false
+            Ui.styleButton(this@MainActivity,this)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,15f)
+            isFocusable=true
+        }
+        fun addRow(vararg items:Button) {
+            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+            items.forEachIndexed { i,b ->
+                row.addView(b,LinearLayout.LayoutParams(0,Ui.dp(this@MainActivity,56),1f).apply { if(i>0) leftMargin=Ui.dp(this@MainActivity,10) })
+            }
+            grid.addView(row,LinearLayout.LayoutParams(Ui.dp(this@MainActivity,420),-2).apply { topMargin=Ui.dp(this@MainActivity,10) })
+        }
+        val switchTile=tile("切换工作模式")
+        switchTile.setOnClickListener {
+            val can=session==null && !closingSession && drainingSessions.get()==0
+            if(!can) Toast.makeText(this,"请先结束投屏并等待资源释放",Toast.LENGTH_LONG).show()
+            else {
+                val now=SystemClock.elapsedRealtime()
+                if(pendingModeSwitchAt>0 && now-pendingModeSwitchAt<3500) {
+                    pendingModeSwitchAt=0
+                    AppModeNavigation.open(this,AppMode.SEND) { stopReceiving() }
+                } else {
+                    pendingModeSwitchAt=now
+                    switchTile.text="再按一次，确认切换到发送端"
+                    handler.postDelayed({ if(pendingModeSwitchAt==now) { pendingModeSwitchAt=0; switchTile.text="切换工作模式" } },3500)
+                }
+            }
+        }
+        val updateTile=tile("检查更新")
+        updateTile.setOnClickListener { updater.check() }
+        val aboutTile=tile("关于")
+        aboutTile.setOnClickListener {
+            Ui.showDialog(this,AlertDialog.Builder(this).setTitle("关于 UDP-RDP")
+                .setMessage("版本 "+Ui.version(this)+"\n本地屏幕投屏 · 接收端")
+                .setPositiveButton("关闭",null).create(),AlertDialog.BUTTON_POSITIVE)
+        }
+        val exitTile=tile("退出应用")
+        exitTile.setOnClickListener { finish() }
+        if(AppModeNavigation.isUnified(this)) { addRow(switchTile,updateTile);addRow(aboutTile,exitTile) }
+        else { addRow(updateTile,aboutTile);addRow(exitTile) }
+        page.addView(grid,LinearLayout.LayoutParams(-1,-2))
         root.addView(page,FrameLayout.LayoutParams(-1,-1))
         setContentView(root)
         homeAmbient.setAnimating(homeResumed && session==null && ValueAnimator.areAnimatorsEnabled())
         updateBeaconPulse()
-        update.requestFocus()
-    }
-    private fun showRoleSettings() {
-        val settings=AlertDialog.Builder(this).setTitle("设置")
-            .setMessage("工作模式：接收端")
-            .setNegativeButton("关闭",null)
-            .setPositiveButton("切换模式") { _,_->
-                AppModeNavigation.confirmSwitch(this,AppMode.SEND,
-                    canSwitch={session==null && !closingSession && drainingSessions.get()==0},
-                    beforeSwitch={stopReceiving()})
-            }.create()
-        Ui.showDialog(this,settings)
+        (if(AppModeNavigation.isUnified(this)) switchTile else updateTile).requestFocus()
     }
     private fun syncControl(slot:ControlSlot,enabled:Boolean,route:LocalRoute?=null) {
         if(enabled==slot.requested && route===slot.route)return
