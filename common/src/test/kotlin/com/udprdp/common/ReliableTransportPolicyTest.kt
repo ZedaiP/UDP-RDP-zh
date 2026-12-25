@@ -11,7 +11,7 @@ class ReliableTransportPolicyTest {
         assertEquals(0,budget.tcpSendBudgetUs(false,false,75_000_000))
         assertEquals(120_000_000L,budget.tcpQueueAgeLimit(true,false))
         assertEquals(budget.sendQueueNs,budget.tcpQueueAgeLimit(false,false))
-        assertEquals(45000,budget.nativeSendBudgetUs(false,false,0))
+        assertEquals(85000,budget.nativeSendBudgetUs(false,false,0))
     }
 
     @Test fun reopenedUsbChannelSkipsOnlyRedundantReliableCooldown() {

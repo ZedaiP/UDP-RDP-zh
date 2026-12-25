@@ -30,18 +30,18 @@ class PipelineModernizationTest {
         val b=PipelineBudget(60)
         assertEquals(0L,b.pacingBudget(100000,10000000))
         assertTrue(b.pacingBudget(-1,5000000)>0)
-        assertEquals(0L,b.pacingBudget(-1,60000000))
+        assertEquals(0L,b.pacingBudget(-1,b.decodeQueueNs+1_000_000L))
         val p=FramePacer(60,60f)
         assertEquals(1000000000L,p.target(1000000000,990000,990000000,true,remainingNs=0))
     }
     @Test fun queueAgeConsumesNativeSendDeadline(){
         val b=PipelineBudget(60)
-        assertEquals(45000,b.nativeSendBudgetUs(false,false,0))
-        assertEquals(32000,b.nativeSendBudgetUs(false,false,b.sendQueueNs))
+        assertEquals(85000,b.nativeSendBudgetUs(false,false,0))
+        assertEquals(50000,b.nativeSendBudgetUs(false,false,b.sendQueueNs))
         assertEquals(0,b.nativeSendBudgetUs(false,false,100_000_000L))
-        assertEquals(45000,b.nativeSendBudgetUs(false,true,120_000_000L))
-        assertEquals(120000,b.nativeSendBudgetUs(true,false,0))
-        assertEquals(80000,b.nativeSendBudgetUs(true,true,100_000_000L))
+        assertEquals(85000,b.nativeSendBudgetUs(false,true,120_000_000L))
+        assertEquals(240000,b.nativeSendBudgetUs(true,false,0))
+        assertEquals(240000,b.nativeSendBudgetUs(true,true,100_000_000L))
     }
     @Test fun isolatedLargeDeltaUsesBoundedRecoveryWithoutChangingNormalFrames(){
         val b=PipelineBudget(60)
@@ -50,11 +50,11 @@ class PipelineModernizationTest {
         assertFalse(b.opensDeltaWindow(false,128*1024,true,true))
         assertFalse(b.opensDeltaWindow(false,128*1024,false,false))
         assertFalse(b.opensDeltaWindow(true,128*1024,false,true))
-        assertEquals(45000,b.nativeSendBudgetUs(false,false,0,500000))
-        assertEquals(90000,b.nativeSendBudgetUs(false,true,0,500000))
-        assertEquals(20000,b.nativeSendBudgetUs(false,true,100_000_000L,500000))
-        assertEquals(0,b.nativeSendBudgetUs(false,true,120_000_000L,500000))
-        assertEquals(45000,b.nativeSendBudgetUs(false,true,0,10000))
+        assertEquals(85000,b.nativeSendBudgetUs(false,false,0,500000))
+        assertEquals(140000,b.nativeSendBudgetUs(false,true,0,500000))
+        assertEquals(140000,b.nativeSendBudgetUs(false,true,100_000_000L,500000))
+        assertEquals(140000,b.nativeSendBudgetUs(false,true,120_000_000L,500000))
+        assertEquals(85000,b.nativeSendBudgetUs(false,true,0,10000))
     }
     @Test fun queuedUdpRecoveryDoesNotChangeWhenAdmissionWindowExpires(){
         for(fps in listOf(30,60)) {
@@ -65,8 +65,8 @@ class PipelineModernizationTest {
             val admitted=b.queuedRecovery(true,true,false)
             assertTrue(admitted)
             assertTrue(age<=b.recoverySendAgeLimit(false,admitted))
-            assertEquals(30000,b.nativeSendBudgetUs(false,admitted,age,128*1024))
-            assertEquals(0,b.nativeSendBudgetUs(false,admitted,120_000_000L,128*1024))
+            assertEquals(140000,b.nativeSendBudgetUs(false,admitted,age,128*1024))
+            assertEquals(0,b.nativeSendBudgetUs(false,admitted,360_000_000L,128*1024))
             // No new recovery admission after expiry; opening a later window
             // does not promote an ordinary AU already waiting in the FIFO.
             assertFalse(b.queuedRecovery(true,false,false))
@@ -76,16 +76,16 @@ class PipelineModernizationTest {
             assertFalse(b.queuedRecovery(false,true,false))
             assertTrue(b.queuedRecovery(false,false,true))
             assertEquals(8,b.recoveryQueueCapacity)
-            assertEquals(180_000_000L,b.recoveryWindowNs)
+            assertEquals(360_000_000L,b.recoveryWindowNs)
         }
     }
     @Test fun largeKeyRecoveryHasFixedBudget(){
         val b=PipelineBudget(60)
         assertEquals(8,b.recoveryQueueCapacity)
-        assertEquals(180_000_000L,b.recoveryWindowNs)
+        assertEquals(360_000_000L,b.recoveryWindowNs)
         assertEquals(b.sendQueueNs,b.recoverySendAgeLimit(false,false))
-        assertEquals(120_000_000L,b.recoverySendAgeLimit(false,true))
-        assertEquals(b.keyQueueNs,b.recoverySendAgeLimit(true,true))
+        assertEquals(240_000_000L,b.recoverySendAgeLimit(false,true))
+        assertEquals(240_000_000L,b.recoverySendAgeLimit(true,true))
     }
     @Test fun audioDriftIsBoundedAndResets(){
         val g=AudioDriftGovernor()
