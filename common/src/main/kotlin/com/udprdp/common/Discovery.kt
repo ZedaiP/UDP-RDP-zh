@@ -30,7 +30,9 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val resolving = mutableMapOf<String,NsdServiceInfo>()
     fun status(): String = buildString {
-        append("发现 50000 · " + (if (socket?.isClosed == false) "监听中" else "未就绪"))
+        val port = socket?.takeIf { !it.isClosed }?.localPort ?: 0
+        append("发现 " + if (port > 0) "$port · 监听中"
+            else "${Wire.DISCOVERY_PORTS.first()}–${Wire.DISCOVERY_PORTS.last()} · 未就绪")
         append("   广播已发 $sent   收到 $received\nmDNS · $mdns")
         if(error.isNotEmpty()) append("\n最近错误 · $error")
     }
@@ -99,14 +101,24 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
           while(active.get() && epoch.get()==generation) {
             var local:DatagramSocket?=null
             try {
-                val s = Wire.socket(Wire.DISCOVERY).apply { broadcast=true;soTimeout=200 }
+                // Fall through the discovery port range when another app already owns a port on this device.
+                var opened:DatagramSocket?=null
+                var failure=""
+                for (port in Wire.DISCOVERY_PORTS) {
+                    opened = runCatching { Wire.socket(port).apply { broadcast=true;soTimeout=200 } }
+                        .getOrElse { failure = "端口 $port · ${it.message}"; null }
+                    if (opened != null) break
+                }
+                val s = opened ?: throw SocketException("发现端口全部被占用 · $failure")
                 // Broadcast reception needs a wildcard bind on some Android stacks.
                 // All LAN transmissions use a separate source-bound socket.
                 fun lanRoutes():List<LocalRoute> = if(lanBinding!=null)listOf(lanBinding) else LanRoute.candidates(context)
                 val limited = InetAddress.getByAddress(ByteArray(4) { -1 })
                 fun sendLan(route:LocalRoute,target:InetAddress,msg:ByteArray,broadcast:Boolean=false) {
                     runCatching { Wire.socket(route=route).use { tx ->
-                        tx.broadcast=true;Wire.send(tx,target,Wire.DISCOVERY,msg)
+                        tx.broadcast=true
+                        // The peer may be listening on any port of the discovery range.
+                        for (port in Wire.DISCOVERY_PORTS) Wire.send(tx,target,port,msg)
                     } }.onSuccess { if (broadcast) sent++ }
                         .onFailure {
                             error = "$target · ${it.message}"
@@ -116,6 +128,7 @@ class Discovery(private val context: Context, private val receiver: Boolean, pri
                 local=s
                 if (!active.get() || epoch.get()!=generation) { s.close(); return@thread }
                 socket=s
+                error=""
                 val msg = Wire.control(if(receiver) "beacon" else "discover", "",
                     JSONObject().put("name","UDP-RDP " + Build.MODEL).put("model",Build.MODEL))
                 var last = 0L

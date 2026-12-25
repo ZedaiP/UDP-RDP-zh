@@ -34,16 +34,16 @@ object NetworkDiagnostics {
         val peer = LanPeer.parse(ip) ?: return Result("IPv4 地址格式错误")
         val route = LanRoute.find(context, peer) ?: return Result("目标须为同一子网内的另一台设备，请检查 IP 和网卡")
         val id = UUID.randomUUID().toString()
-        fun probe(port: Int, type: String): Result = runCatching {
+        fun probe(ports: List<Int>, type: String): Result = runCatching {
             val request = Wire.control(type, id, JSONObject().put("wire", Wire.VERSION).put("connection", "lan"))
             Wire.socket(route = route, peer = peer).use { socket ->
                 socket.soTimeout = 450
                 val data = ByteArray(1024)
                 repeat(3) {
-                    Wire.send(socket, peer, port, request)
+                    ports.forEach { Wire.send(socket, peer, it, request) }
                     val packet = DatagramPacket(data, data.size)
                     try { socket.receive(packet) } catch (_: SocketTimeoutException) { return@repeat }
-                    if (packet.address != peer || packet.port != port) return@repeat
+                    if (packet.address != peer || packet.port !in ports) return@repeat
                     val ack = Wire.parse(data, packet.length) ?: return@repeat
                     if (ack.optString("session") != id || ack.optString("type") != type + "Ack") return@repeat
                     return@use when (ack.optString("status")) {
@@ -57,9 +57,9 @@ object NetworkDiagnostics {
                 Result("未收到应答")
             }
         }.getOrElse { Result(it.message ?: "套接字异常") }
-        val control = probe(Wire.CONTROL, "ready")
+        val control = probe(listOf(Wire.CONTROL), "ready")
         if (controlOnly) return control
-        val discovery = probe(Wire.DISCOVERY, "lanTest")
-        return Result("$ip   发现 50000 · ${discovery.message}\n控制 50003 · ${control.message}（仅接收端监听）", control.ready)
+        val discovery = probe(Wire.DISCOVERY_PORTS, "lanTest")
+        return Result("$ip   发现 ${Wire.DISCOVERY_PORTS.first()}–${Wire.DISCOVERY_PORTS.last()} · ${discovery.message}\n控制 50003 · ${control.message}（仅接收端监听）", control.ready)
     }
 }

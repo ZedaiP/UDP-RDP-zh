@@ -6,6 +6,9 @@ import org.json.JSONObject
 
 object Wire {
     const val DISCOVERY = 50000
+    // Discovery falls back across this range when a port is occupied by another app on the device.
+    // 50001-50003 are deliberately excluded: they are this protocol's VIDEO / AUDIO / CONTROL ports.
+    val DISCOVERY_PORTS: List<Int> = listOf(DISCOVERY) + (50004..50010).toList()
     const val VIDEO = 50001
     const val AUDIO = 50002
     const val CONTROL = 50003
