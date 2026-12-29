@@ -4,18 +4,19 @@ package com.udprdp.common
  * force a drop. The target excludes physical panel processing. */
 class PipelineBudget(fps:Int,maxPacingNs:Long=17_000_000L) {
     private val period=1_000_000_000L/fps.coerceIn(1,240)
-    // tv-dpad: accept roughly 50-120 ms of extra latency so a large keyframe can
-    // finish sending instead of being dropped and forcing an IDR wait loop.
-    val sendQueueNs=(period*3).coerceIn(30_000_000L,85_000_000L)
-    val keyQueueNs=(period*7).coerceIn(60_000_000L,240_000_000L)
+    // tv-dpad latency-tolerant profile (viewer-only): every stage keeps a
+    // multi-second budget so a large access unit always finishes sending and a
+    // late-but-complete frame is still decoded and displayed. Nothing here
+    // drops a frame or lowers quality; playback simply runs behind the source.
+    val sendQueueNs=(period*45).coerceIn(500_000_000L,1_500_000_000L)
+    val keyQueueNs=(period*90).coerceIn(1_000_000_000L,3_000_000_000L)
     fun sendAgeLimit(key:Boolean):Long=if(key)keyQueueNs else sendQueueNs
-    // A large IDR monopolizes the single TX worker. Preserve the reference
-    // chain briefly rather than immediately destroying it and requesting
-    // another large IDR. Never expand normal steady-state buffering.
-    val recoveryQueueCapacity=8
-    val recoveryWindowNs=360_000_000L
+    // Deep FIFO so a large IDR (or a burst of large P-pictures paced at
+    // 35-60 Mbps) can never push a dependent frame out of the queue.
+    val recoveryQueueCapacity=96
+    val recoveryWindowNs=3_000_000_000L
     fun recoverySendAgeLimit(key:Boolean,recovering:Boolean):Long =
-        if(recovering)maxOf(sendAgeLimit(key),240_000_000L) else sendAgeLimit(key)
+        if(recovering)maxOf(sendAgeLimit(key),2_500_000_000L) else sendAgeLimit(key)
     // UDP admission fixes the per-AU budget; an expiring admission window
     // must not retroactively shrink an already queued reference picture.
     // Reliable TCP retains its existing live-window policy.
@@ -27,8 +28,8 @@ class PipelineBudget(fps:Int,maxPacingNs:Long=17_000_000L) {
         largeDelta(key,bytes) && !recovering && queueEmpty
     fun nativeSendBudgetUs(key:Boolean,recovering:Boolean,ageNs:Long,bytes:Int=0):Int {
         val large=recovering && largeDelta(key,bytes)
-        val total=if(key || recovering)recoveryWindowNs else sendQueueNs+50_000_000L
-        val native=if(key)240_000_000L else if(large)140_000_000L else 85_000_000L
+        val total=sendAgeLimit(key)+if(key || recovering)2_500_000_000L else 1_500_000_000L
+        val native=if(key)3_000_000_000L else if(large)1_500_000_000L else 600_000_000L
         return (minOf(native,total-ageNs.coerceAtLeast(0)).coerceAtLeast(0)/1000).toInt()
     }
     // TCP cannot abandon part of an AU and continue the same byte stream.
@@ -41,11 +42,11 @@ class PipelineBudget(fps:Int,maxPacingNs:Long=17_000_000L) {
     }
     // Optional work should not consume the remainder of an already old AU.
     fun canPrepare(key:Boolean,ageNs:Long):Boolean=ageNs in 0..sendAgeLimit(key)/2
-    val decodeQueueNs=(period*4).coerceIn(30_000_000L,90_000_000L)
-    val catchUpNs=period*2
+    val decodeQueueNs=(period*45).coerceIn(500_000_000L,1_500_000_000L)
+    val catchUpNs=(period*60).coerceIn(1_000_000_000L,2_000_000_000L)
     // Network reordering may legitimately consume part of this budget. Do not
     // grant a second full latency window after native assembly completes.
-    val deltaAgeNs=(period*10).coerceIn(120_000_000L,260_000_000L)
+    val deltaAgeNs=(period*120).coerceIn(2_000_000_000L,4_000_000_000L)
     fun decodeDeadline(assembledNs:Long,firstPacketNs:Long):Long =
         minOf(assembledNs+decodeQueueNs,firstPacketNs+deltaAgeNs)
     private val totalNs=(period*6).coerceIn(70_000_000L,150_000_000L)

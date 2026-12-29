@@ -38,12 +38,15 @@ constexpr size_t HEADER=40, MAX_FRAME=4*1024*1024;
 constexpr size_t MAX_PENDING_FRAMES=16, MAX_PENDING_BYTES=32*1024*1024;
 constexpr size_t RX_BATCH=16, TX_BATCH=8;
 constexpr size_t LARGE_DELTA_BYTES=128*1024;
-int udpSendCapUs(bool key,size_t bytes){return key?120000:bytes>=LARGE_DELTA_BYTES?90000:45000;}
+// tv-dpad latency-tolerant profile: a single access unit may be paced for up to
+// a few seconds so it is never abandoned mid-frame. Java-side budgets still
+// bound the queue age; these caps only stop the native loop from giving up early.
+int udpSendCapUs(bool key,size_t bytes){return key?3000000:bytes>=LARGE_DELTA_BYTES?1500000:600000;}
 constexpr auto QUEUED_DATAGRAM_GRACE=8ms;
 // Recovery-only deadlines: clean frames still leave immediately.
-constexpr auto MISSING_FRAME_WAIT=50ms;
-constexpr auto DELTA_FRAME_WAIT=65ms;
-constexpr auto KEY_FRAME_WAIT=120ms;
+constexpr auto MISSING_FRAME_WAIT=400ms;
+constexpr auto DELTA_FRAME_WAIT=600ms;
+constexpr auto KEY_FRAME_WAIT=1500ms;
 constexpr uint32_t TCP_MAGIC=0x55525034;
 constexpr int KEY=1, CONFIG=2, END=4, DISCONTINUITY=16;
 uint16_t u16(const uint8_t* b){return uint16_t(uint16_t(b[0])<<8|b[1]);}
@@ -295,11 +298,9 @@ struct Engine {
     int64_t assemblyEwmaUs=0;
     Clock::time_point recentLate{};
     std::chrono::milliseconds deltaRecoveryCap()const {
-        if(cadenceSamples<12||rxCadenceUs<5000||rxCadenceUs>22000)return 105ms;
-        // Mirror the shared delta age budget, reserve 15ms for decode. Use
-        // measured cadence only after enough samples; never shorten key waits.
-        const auto whole=std::clamp<int64_t>(rxCadenceUs*7/1000,100,180);
-        return std::chrono::milliseconds(std::clamp<int64_t>(whole-15,85,105));
+        // Latency-tolerant: keep waiting for a late shard instead of dropping
+        // the frame (which would force a new IDR).
+        return 1500ms;
     }
     std::chrono::milliseconds recoveryWait(bool key,bool missing,Clock::time_point now)const {
         const auto baseline=missing?MISSING_FRAME_WAIT:(key?KEY_FRAME_WAIT:DELTA_FRAME_WAIT);
@@ -307,10 +308,10 @@ struct Engine {
         const bool late=recentLate!=Clock::time_point{}&&now-recentLate<5s;
         // Only incomplete frames wait. A clean frame is delivered immediately.
         const int64_t measured=assemblyEwmaUs/1000;
-        const int64_t extra=late?20:0;
-        if(missing)return std::chrono::milliseconds(std::clamp<int64_t>(35+measured*2+extra,35,85));
-        if(key)return std::chrono::milliseconds(std::clamp<int64_t>(80+measured*3+extra,80,140));
-        return std::min(deltaRecoveryCap(),std::chrono::milliseconds(std::clamp<int64_t>(45+measured*2+extra,45,105)));
+        const int64_t extra=late?50:0;
+        if(missing)return std::chrono::milliseconds(std::clamp<int64_t>(400+measured*4+extra,400,1500));
+        if(key)return std::chrono::milliseconds(std::clamp<int64_t>(1000+measured*10+extra,1000,3000));
+        return std::min(deltaRecoveryCap(),std::chrono::milliseconds(std::clamp<int64_t>(350+measured*4+extra,350,1200)));
     }
     // Large access units are more exposed to Wi-Fi burst delay. A partial frame
     // with genuine recent progress gets a short extension, never a new deadline.
@@ -319,11 +320,12 @@ struct Engine {
         auto wait=recoveryWait(key,false,now);
         const bool largeDelta=!key&&f.total>=LARGE_DELTA_BYTES;
         if(assemblySamples<12&&!largeDelta)return wait;
-        if(key && f.count>=128)wait=std::max(wait,120ms);
-        if(!key && (f.count>=128||largeDelta))wait=std::max(wait,70ms);
-        const auto cap=key?140ms:deltaRecoveryCap();
+        if(key && f.count>=128)wait=std::max(wait,std::chrono::milliseconds(2000));
+        if(!key && (f.count>=128||largeDelta))wait=std::max(wait,std::chrono::milliseconds(1000));
+        const auto cap=key?std::chrono::milliseconds(3000):deltaRecoveryCap();
         if(now-f.lastProgress<=8ms && f.lastProgress>f.first)
-            wait=std::min(cap,std::max(wait+12ms,largeDelta?95ms:0ms));
+            wait=std::min(cap,std::max(wait+std::chrono::milliseconds(200),
+                std::chrono::milliseconds(largeDelta?1500:0)));
         return std::min(cap,wait);
     }
     // Sender-only state: never restart the burst budget at frame boundaries.
@@ -470,7 +472,7 @@ struct Engine {
         header[34]=uint8_t(flags);p32(header.data()+36,checksum);
         const int capUs=udpSendCapUs((flags&KEY)!=0,n);
         // Only the explicit sender budget may grant a large delta extra time.
-        auto deadline=started+std::chrono::microseconds(budgetUs>0?std::min(capUs,budgetUs):((flags&KEY)?120000:45000));
+        auto deadline=started+std::chrono::microseconds(budgetUs>0?std::min(capUs,budgetUs):capUs);
         // FEC policy owns the redundancy budget for both key and delta AUs.
         const int parityCount=std::clamp(fec,2,3);
         const int groups=(count+k-1)/k;
@@ -726,24 +728,14 @@ struct Engine {
                 return nextFrame(allowSkip,queuedDatagrams);
             }
         }
-        // On a measured high-cadence stream, several complete successors
-        // with no progress at the hole indicate a growing latency backlog.
-        // Leave the normal long recovery window intact for sparse/video and
-        // progressing/key assemblies.
-        int readySuccessors=0;
-        if(cadenceSamples>=12&&rxCadenceUs>=5000&&rxCadenceUs<=22000&&pending.size()>=3){
-            for(const auto& q:pending)if(delta(q.first,expected)>0&&q.second->complete()&&++readySuccessors>=4)break;
-        }
-        const bool highCadence=readySuccessors>=3;
-        const auto partialLimit=it!=pending.end() ?
-            ((highCadence&&!(it->second->flags&KEY)&&now-it->second->lastProgress>12ms)?
-                std::min(partialWait(*it->second,now),readySuccessors>=4?40ms:45ms):partialWait(*it->second,now)):0ms;
+        // Latency-tolerant profile: never shorten a frame's wait because a
+        // successor is already complete, and never skip a hole early.
+        const auto partialLimit=it!=pending.end()?partialWait(*it->second,now):0ms;
         const bool expired=it!=pending.end()&&now-it->second->first>partialLimit+grace;
         // A confirmed >=100 ms kernel silence followed by a forward RTP hole
         // is not ordinary reordering. Still allow a bounded catch-up window.
         const bool blackoutGap=lastBlackout!=Clock::time_point{}&&gap>=lastBlackout&&gap-lastBlackout<=35ms;
-        const auto missingWait=blackoutGap?12ms:(highCadence?
-            std::min(recoveryWait(false,true,now),readySuccessors>=4?40ms:45ms):recoveryWait(false,true,now));
+        const auto missingWait=blackoutGap?12ms:recoveryWait(false,true,now);
         const bool gapExpired=it==pending.end()&&best!=pending.end()&&now-gap>missingWait+grace;
         // The map is bounded by the number of assemblies, not the numerical ID
         // distance. Under pressure skip only to the oldest available successor;

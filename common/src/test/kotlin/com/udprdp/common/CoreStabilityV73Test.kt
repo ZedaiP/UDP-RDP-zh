@@ -23,8 +23,10 @@ class CoreStabilityV73Test {
         val b=PipelineBudget(60)
         val first=1_000_000_000L
         val assembled=first+100_000_000L
-        assertEquals(first+b.deltaAgeNs,b.decodeDeadline(assembled,first))
         assertEquals(first+b.decodeQueueNs,b.decodeDeadline(first,first))
+        // The first-packet age bound still caps a frame that assembled long after arrival.
+        assertEquals(first+b.deltaAgeNs,b.decodeDeadline(first+b.deltaAgeNs,first))
+        assertEquals(minOf(assembled+b.decodeQueueNs,first+b.deltaAgeNs),b.decodeDeadline(assembled,first))
     }
 
     @Test fun poolBoundsLiveAndCachedStorage() {

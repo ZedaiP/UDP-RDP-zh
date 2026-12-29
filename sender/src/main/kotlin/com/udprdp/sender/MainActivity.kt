@@ -631,12 +631,12 @@ class MainActivity: Activity() {
         if(manualMode && meta.first.isNotBlank()) {
             item.space(3);item.full(label(meta.first,12f,mutedColor))
         }
-        if(id in setOf("fit_display_resolution_v1","transmit_audio","tv_overlay","save_report")) {
+        if(id in setOf("fit_display_resolution_v1","transmit_audio","tv_overlay","save_log_v1")) {
             divider(item);art(item,meta.second,86)
             val note=when(id) {
                 "transmit_audio" -> "游戏声音会随画面一起传输，手机音量不会自动变化。"
                 "tv_overlay" -> "指标可帮助你评估画面流的稳定性。"
-                else -> "报告可帮助排查延迟和故障的原因。"
+                else -> "关闭时不创建、不写入任何日志文件；打开后才会把诊断报告保存到 Download。"
             }
             if(id!="fit_display_resolution_v1")item.full(label(note,12f,mutedColor).apply { gravity=Gravity.CENTER })
         }
@@ -666,7 +666,7 @@ class MainActivity: Activity() {
         "transport_v4" -> "RTP / UDP 为普通模式；TCP 仅用于诊断。" to "network"
         "video_qos" -> "如果网络识别该标记，则请求 AF41 网络标记。" to "network"
         "tv_overlay" -> "显示 FPS、延迟和投屏状态。" to "stats"
-        "save_report" -> "会话结束后将诊断报告保存到 Download。" to "report"
+        "save_log_v1" -> "默认关闭。关闭时不会创建或写入任何日志文件；打开后会把诊断报告保存到 Download。" to "report"
         "fit_display_resolution_v1" -> "将屏幕调整为 16:9 并匹配所选画质。" to "screen"
         else -> "" to "chip"
     }
@@ -997,7 +997,7 @@ class MainActivity: Activity() {
             setPadding(dp(16),dp(6),dp(16),dp(6))
         },LinearLayout.LayoutParams(-2,dp(44)).apply { gravity=Gravity.CENTER_HORIZONTAL })
         tvOverlay = toggle(diagnostic, "在电视上显示指标", "tv_overlay", true)
-        saveReport = toggle(diagnostic, "将报告保存到 Download", "save_report", true)
+        saveReport = toggle(diagnostic, "保存会话日志到 Download（默认关闭）", "save_log_v1", false)
         val advice=settingCard()
         advice.full(label("为了稳定运行，建议：",15f,Color.WHITE,true))
         advice.space(5)
@@ -1344,7 +1344,7 @@ class MainActivity: Activity() {
             .putBoolean("tv_low",tvLow.isChecked).putBoolean("tv_surface",tvSurface.isChecked)
             .putBoolean("tv_balanced",tvBalanced.isChecked)
             .putBoolean("transmit_audio",transmitAudio.isChecked).putBoolean("tv_overlay",tvOverlay.isChecked)
-            .putBoolean("save_report",saveReport.isChecked).apply()
+            .putBoolean("save_log_v1",saveReport.isChecked).remove("save_report").apply()
     }
     private fun begin(address:String,manual:Boolean=false) {
         if(DisplayPowerController.restoring) { Toast.makeText(this,"正在恢复显示设置…",Toast.LENGTH_SHORT).show();return }

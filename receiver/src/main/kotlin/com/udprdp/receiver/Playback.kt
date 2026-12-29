@@ -237,8 +237,8 @@ class Playback(private val spec:StreamSpec,private val surface:Surface,private v
             awaitingKey=true
         }
         val legacy=spec.transport=="legacy"
-        val queue=ArrayBlockingQueue<DecodeUnit>(if(!legacy && spec.fps>=50)6 else 4)
-        val rxPool=VideoBufferPool(maxCachedBytes=12*1024*1024,maxCached=10,maxLiveBytes=32*1024*1024)
+        val queue=ArrayBlockingQueue<DecodeUnit>(if(!legacy && spec.fps>=50)16 else 24)
+        val rxPool=VideoBufferPool(maxCachedBytes=24*1024*1024,maxCached=16,maxLiveBytes=64*1024*1024)
         fun clearQueue(){
             val removed=ArrayList<DecodeUnit>(6);queue.drainTo(removed);removed.forEach{it.close()}
         }
@@ -422,7 +422,9 @@ class Playback(private val spec:StreamSpec,private val surface:Surface,private v
                     val start=System.nanoTime()
                     val key=unit.frame.flags and Wire.KEY!=0
                     val wait=if(!legacy && spec.fps>=50) {
-                        if(key)40_000_000L else 25_000_000L
+                        if(key)250_000_000L else 150_000_000L
+                    } else if(!legacy) {
+                        if(key)500_000_000L else 200_000_000L
                     } else period.coerceIn(8_000_000L,25_000_000L)
                     val deadline=if(!legacy && !key) minOf(start+wait,budget.decodeDeadline(unit.arrivalNs,unit.firstPacketNs)) else start+wait
                     while(active.get() && workers.get() && unit.epoch==epoch.get() && System.nanoTime()<deadline) {
@@ -485,7 +487,7 @@ class Playback(private val spec:StreamSpec,private val surface:Surface,private v
                         if(needKey && !key) continue
                         if(!key && (if(legacy)System.nanoTime()-unit.arrivalNs>maxQueueAgeNs else System.nanoTime()>budget.decodeDeadline(unit.arrivalNs,unit.firstPacketNs))) { recover(unit.epoch); continue }
                         // Metadata is bounded even when a vendor decoder silently swallows frames.
-                        if(synchronized(codecLock) { metadata.size>=16 }) { recover(unit.epoch); continue }
+                        if(synchronized(codecLock) { metadata.size>=64 }) { recover(unit.epoch); continue }
                         val pts=VideoPresentationPolicy.decoderPts(lastPts,unit.frame.ptsUs,unit.arrivalNs,!legacy)
                         lastPts=pts
                         val payload=unit.payload

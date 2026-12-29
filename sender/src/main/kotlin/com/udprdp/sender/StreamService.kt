@@ -423,7 +423,7 @@ class StreamService:Service() {
                     handler.post {
                         if(!active.get())return@post
                         try {
-                            sessionReport=if(i.getBooleanExtra("saveReport",true))runCatching { SessionReport.open(this,i) }.getOrNull() else null
+                            sessionReport=if(i.getBooleanExtra("saveReport",false))runCatching { SessionReport.open(this,i) }.getOrNull() else null
                             host=InetAddress.getByName(i.getStringExtra("ip"))
                             lanRoute=LanRoute.find(this,host)
                                 ?: error("Wi-Fi: 未找到通往电视的本地路由")
@@ -474,7 +474,7 @@ class StreamService:Service() {
                     if(usbSession)session=UUID.randomUUID().toString()
                     remoteAudioFec=false;remoteAudioOpus=false;remoteAudioNegotiated=false
                     endReason="手机端停止 / 服务结束"
-                    if(sessionReport==null)sessionReport=if(i.getBooleanExtra("saveReport",true)) runCatching { SessionReport.open(this,i) }.onFailure {
+                    if(sessionReport==null)sessionReport=if(i.getBooleanExtra("saveReport",false)) runCatching { SessionReport.open(this,i) }.onFailure {
                         android.util.Log.e("UDP-RDP","Could not create session report",it)
                         main.post { if(!destroyed.get())android.widget.Toast.makeText(this,"无法在 Download 中创建报告",android.widget.Toast.LENGTH_LONG).show() }
                     }.getOrNull() else null
@@ -825,7 +825,7 @@ class StreamService:Service() {
         // One bounded FIFO; native TX already prepares the AU synchronously.
         // Do not schedule a speculative preparation worker on the capture device.
         val sendQueue=OrderedPreparationQueue<OutgoingVideo>(if(guardEnabled)budget.recoveryQueueCapacity else 3) { it.close() }
-        val pool=VideoBufferPool()
+        val pool=VideoBufferPool(maxCachedBytes=24*1024*1024,maxCached=24,maxLiveBytes=64*1024*1024)
         fun clearSendQueue():Int=sendQueue.clear()
         val sendEpoch=AtomicInteger()
         val pendingKeyEpoch=AtomicInteger(-1)
@@ -1173,7 +1173,7 @@ class StreamService:Service() {
                         }
                         val catchingUp=catchUp(enqueueNs)
                         var unit=OutgoingVideo(payload,if(key) Wire.KEY or Wire.CONFIG else 0,queuedNs,ptsUs,encUs,epoch,currentSpec.isNativeUdp && catchingUp)
-                        val limit=if(catchingUp)budget.recoveryQueueCapacity else 3
+                        val limit=if(guardEnabled)budget.recoveryQueueCapacity else 3
                         if((oldest!=null && enqueueNs-oldest.queuedNs>(if(reliableTcp)budget.tcpQueueAgeLimit(oldest.flags and Wire.KEY!=0,catchingUp) else budget.recoverySendAgeLimit(oldest.flags and Wire.KEY!=0,queuedRecovery(oldest,enqueueNs)))) ||
                             !sendQueue.offerWithin(unit,limit,
                                 if(currentSpec.isNativeUdp && !catchingUp) { queued -> queued.recoveryAdmission } else null)) {
