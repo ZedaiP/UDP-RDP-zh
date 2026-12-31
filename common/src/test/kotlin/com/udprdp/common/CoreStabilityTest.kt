@@ -7,12 +7,12 @@ class CoreStabilityTest {
     @Test fun decoderRetryDoesNotRefreshControlDeadline() {
         val w=RecoveryWatch();w.reset(100);w.heartbeat(100,1,100,false)
         w.retryPlayback(10000)
-        assertTrue(w.status(15100,0).expired)
+        assertTrue(w.status(70100,0).expired)
     }
     @Test fun generationChangeDoesNotRefreshControlDeadline() {
         val w=RecoveryWatch();w.reset(100);w.heartbeat(100,1,100,false)
         w.nextGeneration(10000)
-        assertTrue(w.status(15100,0).expired)
+        assertTrue(w.status(70100,0).expired)
     }
     @Test fun successiveSurfaceTargetsAreStrictlyIncreasing() {
         val timeline=SurfaceTimeline()

@@ -62,6 +62,8 @@ class StreamService:Service() {
     private var usbLease=0L
     private var usbConnectionId:String?=null
     @Volatile private var lanRoute:LocalRoute?=null
+    @Volatile private var routeLostSince=0L
+    @Volatile private var linkDown=false
     private fun mediaRoute()=lanRoute
     private var routeCheckedAt=0L
     private val sourceWatch=object:Runnable {
@@ -72,8 +74,20 @@ class StreamService:Service() {
             if(now-routeCheckedAt>=1000L) {
                 routeCheckedAt=now
                 val route=mediaRoute()
-                if(route!=null && !route.valid(host ?: targetAddress?.let { InetAddress.getByName(it) })) {
-                    fail(IllegalStateException("网络接口丢失或路由冲突"));return
+                if(route!=null) {
+                    val ok=runCatching { route.valid(host ?: targetAddress?.let { InetAddress.getByName(it) }) }.getOrDefault(false)
+                    if(!ok) {
+                        if(routeLostSince==0L) {
+                            routeLostSince=now;linkDown=true
+                            sessionReport?.noteEncoder("LinkDown: local route lost; keep session for ${RecoveryWatch.TIMEOUT_MS/1000}s",generation)
+                        } else if(now-routeLostSince>=RecoveryWatch.TIMEOUT_MS) {
+                            fail(IllegalStateException("网络接口丢失或路由冲突"));return
+                        }
+                    } else if(routeLostSince!=0L) {
+                        val lostFor=now-routeLostSince
+                        routeLostSince=0L;linkDown=false
+                        sessionReport?.noteEncoder("LinkUp: local route restored after ${lostFor}ms",generation)
+                    }
                 }
             }
             val call=codecCallStartedMs
@@ -869,6 +883,7 @@ class StreamService:Service() {
                     if(currentSpec.transport=="native") ManualTuning.deltaPacing(options?.getIntExtra("largeDeltaMbps",0) ?: 0) else 0)
                 activeNativeTx=native
                 while(active.get() && token==encoderToken && sending.get()) {
+                    if(linkDown){ try { Thread.sleep(50) } catch(_:InterruptedException) { break }; continue }
                     val at=SystemClock.elapsedRealtime()
                     if(currentSpec.isNativeUdp && at-nativeStatsAt>=1000){
                         native?.takeStats(reportEnabled)?.let { s ->

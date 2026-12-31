@@ -27,6 +27,7 @@ class MainActivity:Activity() {
     private var closingSession=false
     private var closingUsb=false
     private var routeCheckedAt=0L
+    private var routeLostSince=0L
     private var discovery:Discovery?=null
     private var sessionUsb=false
     private val usb by lazy { UsbReceiverBridge(this) {
@@ -277,7 +278,12 @@ class MainActivity:Activity() {
                 routeCheckedAt=now
                 val route=sessionRoute
                 if(session!=null && !sessionUsb && (route==null || !route.valid(peer?.address))) {
-                    receiverError="Wi-Fi：本地网络接口已断开";stopSession(false)
+                    // A transient Wi-Fi drop / band switch must not end the session.
+                    if(routeLostSince==0L){routeLostSince=now;receiverError=""}
+                    else if(now-routeLostSince>=RecoveryWatch.TIMEOUT_MS){receiverError="Wi-Fi：本地网络接口已断开";stopSession(false);return}
+                } else if(routeLostSince!=0L) {
+                    routeLostSince=0L
+                    playback?.requestRecovery()
                 }
                 syncBeacons()
             }
@@ -472,7 +478,10 @@ class MainActivity:Activity() {
                 var cachedRequest:String?=null
                 var cachedAnswer:ByteArray?=null
                 android.util.Log.i("UDP-RDP","Control ready: $kind; ${s.localSocketAddress}; route=${route?.interfaceName ?: kind}")
-                handler.post { if(active.get() && slot.socket===s)syncBeacons() }
+                handler.post { if(active.get() && slot.socket===s) {
+                    if(session!=null && !sessionUsb && slot.kind==ControlKind.LAN && route===sessionRoute) sessionControl=s
+                    syncBeacons()
+                } }
                 while(active.get() && epoch.get()==token && !s.isClosed) {
                     val p=DatagramPacket(b,b.size)
                     try { s.receive(p) } catch(_:SocketTimeoutException) { continue } catch(e:java.io.IOException) { if(s.isClosed)break;Thread.sleep(50);continue }
@@ -561,10 +570,20 @@ class MainActivity:Activity() {
                 local?.close()
                 handler.postDelayed({
                     if(active.get() && epoch.get()==token){
-                        if(local!=null && sessionControl===local && session!=null) {
-                            receiverError="控制通道 $kind 已关闭";stopSession(false)
+                        val route=sessionRoute
+                        val rebind=local!=null && sessionControl===local && session!=null &&
+                            slot.kind==ControlKind.LAN && route!=null &&
+                            (routeLostSince==0L || SystemClock.elapsedRealtime()-routeLostSince<RecoveryWatch.TIMEOUT_MS)
+                        if(rebind) {
+                            // Network blip: rebind the control socket and keep the session.
+                            slot.requested=false
+                            syncControl(slot,true,route)
+                        } else {
+                            if(local!=null && sessionControl===local && session!=null) {
+                                receiverError="控制通道 $kind 已关闭";stopSession(false)
+                            }
+                            slot.requested=false;syncBeacons()
                         }
-                        slot.requested=false;syncBeacons()
                     }
                 },1000)
             }
@@ -617,7 +636,7 @@ class MainActivity:Activity() {
             runtimeAttempts=0;healthySince=0;sourceBlocked=false;diagnosticAt=0
             presentationRetryUsed=false;presentationMismatchSince=0L
             sessionAudio=SessionAudio(from.address,id.hashCode(),sessionRoute,receiverOptions.audioTargetMs)
-            compatibilityAttempt=false;largeInputRequested=false;decoderHistory="";receiverError="";cachedDecoder="";decoderRestarted=false;recovery.reset(now);recoveryVisible=false;videoStallVisible=false
+            compatibilityAttempt=false;largeInputRequested=false;decoderHistory="";receiverError="";cachedDecoder="";decoderRestarted=false;routeLostSince=0L;recovery.reset(now);recoveryVisible=false;videoStallVisible=false
             telemetry.clear();telemetrySeq=0;telemetryStart=SystemClock.elapsedRealtime();lastTelemetryReply=0;lastTelemetrySeq=0;rxLinkMbps=0
             wifiLockMode=android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
             if(!sessionUsb) {
@@ -882,7 +901,7 @@ class MainActivity:Activity() {
         dialog?.dismiss(); dialog=null
         val oldPlayer=playback;val oldOutput=output;val oldOwned=ownsOutput;val token=playbackToken
         playback=null;output=null;ownsOutput=false;fit=null;diagnostic=null;loading=null;loadingText=null;recoveryVisible=false;videoStallVisible=false;probeOnly=false;session=null;peer=null;spec=null;sessionControl=null
-        sessionUsb=false;sessionRoute=null
+        sessionUsb=false;sessionRoute=null;routeLostSince=0L
         syncBeacons()
         val pending=java.util.concurrent.atomic.AtomicInteger(3)
         val done={

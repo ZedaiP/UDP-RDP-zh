@@ -6,7 +6,9 @@ package com.udprdp.common
  */
 class RecoveryWatch {
     companion object {
-        const val SHOW_MS=1500L;const val TIMEOUT_MS=15000L
+        // tv-dpad: a viewer-only session tolerates a Wi-Fi outage / AP switch
+        // for a full minute instead of tearing the session down after 15 s.
+        const val SHOW_MS=1500L;const val TIMEOUT_MS=60000L
         /** Packet loss alone does not justify restarting hardware. */
         fun decoderStallEvidence(now:Long,lastRx:Long,awaitingKey:Boolean,inputFailures:Int,lastFailure:Long):Boolean =
             lastRx>0L && now-lastRx in 0L..1000L &&

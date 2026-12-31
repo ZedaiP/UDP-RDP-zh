@@ -10,42 +10,42 @@ class RecoveryWatchTest {
         val w=RecoveryWatch();w.reset(100)
         assertFalse(w.status(1599,0).recovering)
         assertTrue(w.status(1600,0).recovering)
-        assertFalse(w.status(15099,0).expired)
-        assertTrue(w.status(15100,0).expired)
-        w.heartbeat(15101,1,15101,false);assertFalse(w.status(15101,15101).recovering)
+        assertFalse(w.status(60099,0).expired)
+        assertTrue(w.status(60100,0).expired)
+        w.heartbeat(60101,1,60101,false);assertFalse(w.status(60101,60101).recovering)
     }
     @Test fun videoStallWithHealthyControl() {
         val w=RecoveryWatch();w.reset(100);w.heartbeat(100,0,100,false)
         repeat(8){i->w.heartbeat(350+i*250L,(i+1).toLong(),0,false)}
         assertTrue(w.status(2100,0).videoStalled)
-        w.heartbeat(14999,8,0,false);assertFalse(w.status(14999,0).expired)
-        w.heartbeat(15350,8,0,false);assertTrue(w.status(15350,0).expired)
-        assertFalse(w.status(15351,15351).recovering)
+        w.heartbeat(60049,8,0,false);assertFalse(w.status(60049,0).expired)
+        w.heartbeat(60350,8,0,false);assertTrue(w.status(60350,0).expired)
+        assertFalse(w.status(60351,60351).recovering)
     }
     @Test fun initialPictureHasDeadlineEvenWithHealthyControl() {
         val w=RecoveryWatch();w.reset(100)
-        w.heartbeat(15099,0,0,false)
-        assertFalse(w.status(15099,0).expired)
-        w.heartbeat(15100,0,0,false)
-        assertTrue(w.status(15100,0).expired)
+        w.heartbeat(60099,0,0,false)
+        assertFalse(w.status(60099,0).expired)
+        w.heartbeat(60100,0,0,false)
+        assertTrue(w.status(60100,0).expired)
     }
     @Test fun generationRetryDoesNotExtendInitialDeadline() {
         val w=RecoveryWatch();w.reset(100)
         w.heartbeat(2200,0,0,false)
         assertTrue(w.status(2200,0).recovering)
         w.nextGeneration(2400)
-        w.heartbeat(15099,0,0,false)
-        assertFalse(w.status(15099,0).expired)
-        assertTrue(w.status(15100,0).expired)
+        w.heartbeat(60099,0,0,false)
+        assertFalse(w.status(60099,0).expired)
+        assertTrue(w.status(60100,0).expired)
     }
     @Test fun decoderRetryKeepsOriginalStallDeadline() {
         val w=RecoveryWatch();w.reset(100);w.heartbeat(100,0,100,false)
         repeat(17){i->w.heartbeat(350+i*250L,(i+1).toLong(),100,false)}
         assertTrue(w.status(4350,100).videoStalled)
         w.retryPlayback(4350)
-        w.heartbeat(15349,17,0,false)
-        assertFalse(w.status(15349,0).expired)
-        assertTrue(w.status(15350,0).expired)
+        w.heartbeat(60349,17,0,false)
+        assertFalse(w.status(60349,0).expired)
+        assertTrue(w.status(60350,0).expired)
     }
     @Test fun blockedSourceWithFrozenSequenceExpiresAcrossGenerations() {
         val w=RecoveryWatch();w.reset(100)
@@ -54,17 +54,17 @@ class RecoveryWatchTest {
         w.heartbeat(1700,7,100,false,sourceBlocked=true)
         assertTrue(w.status(1700,100).videoStalled)
         w.nextGeneration(2000)
-        w.heartbeat(15000,0,0,false,sourceBlocked=true)
-        assertFalse(w.status(15000,0).expired)
-        w.heartbeat(15200,0,0,false,sourceBlocked=true)
-        assertTrue(w.status(15200,0).expired)
+        w.heartbeat(60000,0,0,false,sourceBlocked=true)
+        assertFalse(w.status(60000,0).expired)
+        w.heartbeat(60200,0,0,false,sourceBlocked=true)
+        assertTrue(w.status(60200,0).expired)
     }
     @Test fun generationChangePreservesPendingDemandDeadline() {
         val w=RecoveryWatch();w.reset(100);w.heartbeat(100,0,100,false)
         w.heartbeat(400,1,100,false);w.heartbeat(800,2,100,false)
-        w.nextGeneration(900);w.heartbeat(15399,0,0,false)
-        assertFalse(w.status(15399,0).expired)
-        w.heartbeat(15400,0,0,false);assertTrue(w.status(15400,0).expired)
+        w.nextGeneration(900);w.heartbeat(60399,0,0,false)
+        assertFalse(w.status(60399,0).expired)
+        w.heartbeat(60400,0,0,false);assertTrue(w.status(60400,0).expired)
     }
     @Test fun asymmetricControlLoss() {
         val w=RecoveryWatch();w.reset(100)
@@ -72,8 +72,8 @@ class RecoveryWatchTest {
         assertTrue(w.status(2100,200).recovering)
         w.heartbeat(2200,1,200,false,0)
         assertFalse(w.status(2200,200).recovering)
-        w.heartbeat(18000,1,200,false,15000)
-        assertTrue(w.status(18000,200).expired)
+        w.heartbeat(65000,1,200,false,65000)
+        assertTrue(w.status(65000,200).expired)
     }
     @Test fun probeNeverTriggersVideoStall() {
         val w=RecoveryWatch();w.reset(100)
