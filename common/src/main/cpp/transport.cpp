@@ -545,8 +545,6 @@ struct Engine {
             if(begin>=deadline)return false;
             burstRate=Clock::now()<socketPressureUntil?std::min(rate,boundedPacingRate(rate,wireBits,bitrate,key,true)):rate;burstStarted=begin;
             size_t done=0;
-            auto progressAt=begin;
-            const auto stallLimit=key?30ms:18ms;
             while(done<used&&!cancelled.load(std::memory_order_relaxed)&&Clock::now()<deadline){
                 const size_t attempt=Clock::now()<socketPressureUntil?std::min<size_t>(4,used-done):used-done;
                 const int sent=sendmmsg(fd,messages.data()+done,unsigned(attempt),MSG_DONTWAIT|MSG_NOSIGNAL);
@@ -555,7 +553,7 @@ struct Engine {
                     if(size_t(sent)<attempt){txPartial++;socketPressureUntil=Clock::now()+500ms;}
                     const auto now=Clock::now();
                     if(lastTx!=Clock::time_point{})txMaxGapUs=std::max<int64_t>(txMaxGapUs,std::chrono::duration_cast<std::chrono::microseconds>(now-lastTx).count());
-                    lastTx=now;progressAt=now;txDatagrams+=sent;
+                    lastTx=now;txDatagrams+=sent;
                     for(int i=0;i<sent;i++){burstBytes+=vectors[done+i][0].iov_len+vectors[done+i][1].iov_len;burstPackets++;}
                     done+=size_t(sent);
                     // A partial batch is backpressure, not permission to rush
@@ -567,8 +565,9 @@ struct Engine {
                 if(sent<0&&errno==EINTR)continue;
                 if(sent<0&&(errno==EAGAIN||errno==EWOULDBLOCK||errno==ENOBUFS)){
                     const int err=errno;txBlocked++;socketPressureUntil=Clock::now()+500ms;
-                    // A blocked socket must not monopolize the only TX worker.
-                    if(Clock::now()-progressAt>=stallLimit)break;
+                    // Latency-tolerant: a blocked Wi-Fi socket is backpressure,
+                    // not a reason to abandon the access unit. Keep polling
+                    // until the AU deadline (the caller's budget) expires.
                     pollfd p{fd,POLLOUT,0};const int ready=poll(&p,1,1);
                     // ENOBUFS may report POLLOUT immediately despite driver pressure.
                     if(ready>0)std::this_thread::sleep_for(err==ENOBUFS?200us:100us);
